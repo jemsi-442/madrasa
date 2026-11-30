@@ -511,6 +511,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _WorkspaceVisit visit, {
     bool back = false,
     bool home = false,
+    bool resetTeacherCourse = false,
   }) async {
     if (navigating || visit.index < 0 || visit.index >= sections.length) return;
     if (visit.sameAs(currentVisit) && !home && !back) {
@@ -522,6 +523,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if (!await leaveTeacherDraft() || !mounted) return;
       contentFocus.requestFocus();
       setState(() {
+        if (resetTeacherCourse) teachingCourseLocation = null;
         if (home) {
           visits.clear();
         } else if (back) {
@@ -577,13 +579,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     String? classId,
     Map<String, dynamic>? student,
   }) {
-    if (index == 5) teachingCourseLocation = null;
     navigate(
       _WorkspaceVisit(
         index,
         classId: classId ?? teachingClassId,
         student: student,
       ),
+      resetTeacherCourse: index == 5,
     );
   }
 

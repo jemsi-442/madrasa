@@ -278,6 +278,44 @@ void main() {
     );
 
     testWidgets(
+      'cancelled course navigation preserves the lesson return location at $width',
+      (tester) async {
+        await showWorkspace(tester, 'TEACHER', width: width);
+        tester
+            .widget<TeacherOverviewPage>(find.byType(TeacherOverviewPage))
+            .onOpen(5, classId: 'class-1');
+        await tester.pumpAndSettle();
+        final location = TeacherCourseLocation(
+          course: {'id': 'c'},
+          module: {'id': 'm'},
+          lessonId: 'l',
+        );
+        tester
+            .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
+            .onRecordLearning!(location, TeacherLearningDestination.quran);
+        await tester.pumpAndSettle();
+        final quran = tester.state<TeacherQuranPageState>(
+          find.byType(TeacherQuranPage),
+        );
+        quran.note.text = 'Synthetic unfinished session';
+        final dynamic workspace = tester.state(find.byType(WorkspaceScreen));
+        workspace.openTeacher(5);
+        await tester.pumpAndSettle();
+        await tap(tester, find.text('Stay here'));
+        expect(quran.note.text, 'Synthetic unfinished session');
+        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await tap(tester, find.text('Leave session'));
+        expect(
+          tester
+              .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
+              .initialLocation,
+          same(location),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
       'teacher record journey preserves class and clears stale learner at $width',
       (tester) async {
         await showWorkspace(tester, 'TEACHER', width: width);
