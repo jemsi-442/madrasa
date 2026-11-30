@@ -247,6 +247,71 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('open plan records teaching for the newly selected class', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final shared = assignment('1', 'Arabic', '2026', taught: 0);
+    (shared['adoptions'] as List).add(
+      (assignment('2', 'Arabic', '2026', taught: 0)['adoptions'] as List)
+          .single,
+    );
+    String? submittedPath;
+    dynamic submittedData;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SchoolCurriculumPage(
+            isAdmin: false,
+            initialClassId: '1',
+            load: (_) async => {
+              'classes': [
+                {'id': '1', 'name': 'Class 1'},
+                {'id': '2', 'name': 'Class 2'},
+              ],
+              'subjects': [],
+              'assignments': [shared],
+            },
+            submit: (path, data) async {
+              submittedPath = path;
+              submittedData = data;
+              return {};
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('View lessons'));
+    await tester.tap(find.text('View lessons'));
+    await tester.pumpAndSettle();
+    final picker = find.byType(DropdownButtonFormField<String>).first;
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Class 2').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Arabic practice'), findsOneWidget);
+    await tester.ensureVisible(find.text('Record teaching'));
+    await tester.tap(find.text('Record teaching'));
+    await tester.pumpAndSettle();
+    final classPicker = tester.widget<DropdownButtonFormField<String>>(
+      find.byType(DropdownButtonFormField<String>).last,
+    );
+    expect(classPicker.initialValue, 'adoption-2');
+    await tester.ensureVisible(find.text('Confirm taught'));
+    await tester.tap(find.text('Confirm taught'));
+    await tester.pumpAndSettle();
+    expect(submittedPath, '/api/school-curriculum/deliveries');
+    expect(submittedData['classCurriculumId'], 'adoption-2');
+    expect(submittedData['assignmentId'], '1');
+    expect(submittedData['lessonId'], 'lesson-1');
+    expect(submittedData['clientEventId'], isNotEmpty);
+    expect(tester.takeException(), isNull);
+  });
   for (final width in [390.0, 1440.0]) {
     testWidgets('teacher library filters and opens real plans at $width', (
       tester,
