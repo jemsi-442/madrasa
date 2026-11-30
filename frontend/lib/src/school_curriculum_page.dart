@@ -714,6 +714,8 @@ class _SchoolCurriculumPageState extends State<SchoolCurriculumPage> {
                   Text(
                     widget.isAdmin
                         ? 'No published curriculum has been assigned to your madrasa yet.'
+                        : classId != null
+                        ? 'This class has no adopted curriculum yet. Your other assigned classes may have lesson plans available.'
                         : 'No curriculum has been adopted for your assigned classes yet. Contact your madrasa administrator.',
                   ),
                   const Divider(height: 32),
@@ -724,6 +726,22 @@ class _SchoolCurriculumPageState extends State<SchoolCurriculumPage> {
                         ? 'Next: your madrasa admin assigns you a class and adopts its curriculum. Its topics and lesson plans will appear here.'
                         : 'Next: your madrasa admin selects an assigned framework and uses it in your class. Its topics and lesson plans will appear here.',
                   ),
+                  if (!widget.isAdmin && classId != null) ...[
+                    const SizedBox(height: 20),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          classId = null;
+                          selectedAssignment = null;
+                          openLessons = false;
+                        });
+                        widget.onClassChanged?.call('');
+                        scrollToTop();
+                      },
+                      icon: const Icon(Icons.groups_outlined),
+                      label: const Text('View all assigned classes'),
+                    ),
+                  ],
                 ],
               ),
             ),

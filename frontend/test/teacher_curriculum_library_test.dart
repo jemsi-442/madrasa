@@ -50,6 +50,51 @@ Map<String, dynamic> assignment(
 };
 
 void main() {
+  testWidgets('empty class can return to available assigned curriculum', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    String? changed;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              PageSelection(
+                child: SchoolCurriculumPage(
+                  embedded: true,
+                  isAdmin: false,
+                  initialClassId: '2',
+                  onClassChanged: (value) => changed = value,
+                  load: (_) async => {
+                    'classes': [
+                      {'id': '1', 'name': 'Class 1'},
+                      {'id': '2', 'name': 'Class 2'},
+                    ],
+                    'subjects': [],
+                    'assignments': [assignment('1', 'Arabic', '2026')],
+                  },
+                  submit: (_, _) async => {},
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No curriculum adopted for this class'), findsOneWidget);
+    expect(find.text('Arabic'), findsNothing);
+    await tester.tap(find.text('View all assigned classes'));
+    await tester.pumpAndSettle();
+    expect(changed, '');
+    expect(find.text('Arabic'), findsWidgets);
+    expect(find.text('No curriculum adopted for this class'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'embedded curriculum survives class changes and dropdown routes',
     (tester) async {
