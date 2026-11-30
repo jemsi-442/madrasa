@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mif_app/src/school_curriculum_page.dart';
+import 'package:mif_app/src/page_selection.dart';
 
 Map<String, dynamic> assignment(
   String id,
@@ -49,6 +50,61 @@ Map<String, dynamic> assignment(
 };
 
 void main() {
+  testWidgets(
+    'embedded curriculum survives class changes and dropdown routes',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              children: [
+                PageSelection(
+                  child: SchoolCurriculumPage(
+                    embedded: true,
+                    isAdmin: false,
+                    load: (_) async => {
+                      'classes': [
+                        {'id': '1', 'name': 'Class 1'},
+                        {'id': '2', 'name': 'Class 2'},
+                      ],
+                      'subjects': [],
+                      'assignments': [
+                        assignment('1', 'Arabic', '2026'),
+                        assignment('2', 'Fiqh', '2027'),
+                      ],
+                    },
+                    submit: (_, _) async => {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final id in ['1', '2', '1']) {
+        final picker = find.byType(DropdownButtonFormField<String>).first;
+        await tester.ensureVisible(picker);
+        await tester.tap(picker);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Class $id').last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.ensureVisible(find.text('View lessons'));
+        await tester.tap(find.text('View lessons'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(id == '1' ? 'Arabic practice' : 'Fiqh practice'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
   testWidgets('changing class clears the previous class search', (
     tester,
   ) async {

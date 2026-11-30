@@ -528,6 +528,9 @@ class _SchoolCurriculumPageState extends State<SchoolCurriculumPage> {
       return ListView(
         // The workspace owns scrolling; a standalone page owns its viewport.
         shrinkWrap: widget.embedded,
+        // Embedded content is already fully laid out by the workspace. Avoid
+        // selection keep-alive reparenting when a dropdown covers this route.
+        addAutomaticKeepAlives: !widget.embedded,
         primary: false,
         controller: widget.embedded ? null : pageScroll,
         physics: widget.embedded ? const NeverScrollableScrollPhysics() : null,
