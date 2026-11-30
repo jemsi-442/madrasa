@@ -551,6 +551,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void goHome() => navigate(
     _WorkspaceVisit(
       0,
+      classId: teachingClassId,
       childId: familyChildId,
       finance: widget.state.session?.role == 'ACCOUNTANT'
           ? const FinanceDestination(0)
@@ -577,7 +578,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     Map<String, dynamic>? student,
   }) {
     if (index == 5) teachingCourseLocation = null;
-    navigate(_WorkspaceVisit(index, classId: classId, student: student));
+    navigate(
+      _WorkspaceVisit(
+        index,
+        classId: classId ?? teachingClassId,
+        student: student,
+      ),
+    );
   }
 
   void openFinance(FinanceDestination destination) =>
@@ -603,7 +610,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void rememberClass(String id) {
     final next = id.isEmpty ? null : id;
-    if (teachingClassId != next) teachingStudent = null;
+    if (teachingClassId != next) {
+      teachingStudent = null;
+      teachingPeriod = null;
+    }
     // Page controls own their rebuild; navigation reads this latest selection.
     teachingClassId = next;
   }

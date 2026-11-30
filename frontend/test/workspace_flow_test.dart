@@ -141,6 +141,43 @@ void main() {
   }
   for (final width in [390.0, 1440.0]) {
     testWidgets(
+      'dashboard quick actions retain and can clear class context at $width',
+      (tester) async {
+        await showWorkspace(tester, 'TEACHER', width: width);
+        tester
+            .widget<TeacherOverviewPage>(find.byType(TeacherOverviewPage))
+            .onOpen(10, classId: 'class-1');
+        await tester.pumpAndSettle();
+        tester
+            .widget<SchoolCurriculumPage>(find.byType(SchoolCurriculumPage))
+            .onClassChanged!('class-2');
+        for (final expectedClass in ['class-2', null]) {
+          if (width < 600) {
+            await tap(tester, find.byTooltip('Open navigation'));
+          }
+          await tap(tester, find.byKey(const ValueKey('nav-0')));
+          tester
+              .widget<TeacherOverviewPage>(find.byType(TeacherOverviewPage))
+              .onOpen(4);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widget<AttendanceRegisterPage>(
+                  find.byType(AttendanceRegisterPage),
+                )
+                .initialClassId,
+            expectedClass,
+          );
+          tester
+              .widget<AttendanceRegisterPage>(
+                find.byType(AttendanceRegisterPage),
+              )
+              .onClassChanged!('');
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+    testWidgets(
       'curriculum journey retains selected class and supports return at $width',
       (tester) async {
         await showWorkspace(tester, 'TEACHER', width: width);
