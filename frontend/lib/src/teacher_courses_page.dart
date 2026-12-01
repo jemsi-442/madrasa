@@ -66,6 +66,15 @@ class TeacherCoursesPageState extends State<TeacherCoursesPage> {
   late bool revealRestoredLesson = widget.initialLocation != null;
   late Future<dynamic> future = fetch();
 
+  TeacherCourseLocation? get currentLocation {
+    if (course == null || module == null || lessonId == null) return null;
+    return TeacherCourseLocation(
+      course: Map.of(course!),
+      module: Map.of(module!),
+      lessonId: lessonId!,
+    );
+  }
+
   Future<void> chooseRecord() async {
     final location = TeacherCourseLocation(
       course: Map.of(course!),

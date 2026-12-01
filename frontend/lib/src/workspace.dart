@@ -499,7 +499,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     classId: teachingClassId,
     student: teachingStudent,
     period: teachingPeriod,
-    courseLocation: teachingCourseLocation,
+    courseLocation: coursesKey.currentState != null
+        ? coursesKey.currentState!.currentLocation
+        : teachingCourseLocation,
     childId: familyChildId,
     finance: widget.state.session?.role == 'ACCOUNTANT'
         ? financeDestination

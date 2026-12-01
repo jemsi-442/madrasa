@@ -19,6 +19,7 @@ import 'package:mif_app/src/parent_portal_page.dart';
 import 'package:mif_app/src/teacher_students_page.dart';
 import 'package:mif_app/src/teacher_quran_page.dart';
 import 'package:mif_app/src/teacher_courses_page.dart';
+import 'package:mif_app/src/teacher_course_workspace.dart';
 import 'package:mif_app/src/teacher_teaching_pages.dart';
 import 'package:mif_app/src/workspace.dart';
 import 'package:mif_app/src/workspace_chrome.dart';
@@ -246,6 +247,12 @@ void main() {
           module: {'id': 'm'},
           lessonId: 'l',
         );
+        tester
+            .widget<TeacherCourseWorkspace>(find.byType(TeacherCourseWorkspace))
+            .onPreview(location.course, location.module, {
+              'id': location.lessonId,
+            });
+        await tester.pumpAndSettle();
         for (final target in TeacherLearningDestination.values) {
           tester
               .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
@@ -271,7 +278,10 @@ void main() {
             tester
                 .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
                 .initialLocation,
-            same(location),
+            isA<TeacherCourseLocation>()
+                .having((value) => value.course, 'course', location.course)
+                .having((value) => value.module, 'module', location.module)
+                .having((value) => value.lessonId, 'lesson', location.lessonId),
           );
         }
       },
@@ -291,6 +301,12 @@ void main() {
           lessonId: 'l',
         );
         tester
+            .widget<TeacherCourseWorkspace>(find.byType(TeacherCourseWorkspace))
+            .onPreview(location.course, location.module, {
+              'id': location.lessonId,
+            });
+        await tester.pumpAndSettle();
+        tester
             .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
             .onRecordLearning!(location, TeacherLearningDestination.quran);
         await tester.pumpAndSettle();
@@ -309,7 +325,11 @@ void main() {
           tester
               .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
               .initialLocation,
-          same(location),
+          isA<TeacherCourseLocation>().having(
+            (value) => value.lessonId,
+            'lesson',
+            location.lessonId,
+          ),
         );
         expect(tester.takeException(), isNull);
       },
@@ -328,6 +348,12 @@ void main() {
           lessonId: 'l',
         );
         tester
+            .widget<TeacherCourseWorkspace>(find.byType(TeacherCourseWorkspace))
+            .onPreview(location.course, location.module, {
+              'id': location.lessonId,
+            });
+        await tester.pumpAndSettle();
+        tester
             .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
             .onRecordLearning!(location, TeacherLearningDestination.quran);
         await tester.pumpAndSettle();
@@ -345,7 +371,45 @@ void main() {
           find.byType(TeacherCoursesPage),
         );
         expect(course.classId, 'class-1');
-        expect(course.initialLocation, same(location));
+        expect(course.initialLocation?.lessonId, location.lessonId);
+        expect(course.initialLocation?.course, location.course);
+        expect(course.initialLocation?.module, location.module);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'sidebar back restores preview but not a closed lesson at $width',
+      (tester) async {
+        await showWorkspace(tester, 'TEACHER', width: width);
+        final dynamic workspace = tester.state(find.byType(WorkspaceScreen));
+        workspace.openTeacher(5, classId: 'class-1');
+        await tester.pumpAndSettle();
+        tester
+            .widget<TeacherCourseWorkspace>(find.byType(TeacherCourseWorkspace))
+            .onPreview({'id': 'c'}, {'id': 'm'}, {'id': 'l'});
+        await tester.pumpAndSettle();
+        workspace.selectSection(8);
+        await tester.pumpAndSettle();
+        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        final course = tester.widget<TeacherCoursesPage>(
+          find.byType(TeacherCoursesPage),
+        );
+        expect(course.classId, 'class-1');
+        expect(course.initialLocation?.lessonId, 'l');
+        tester
+            .state<TeacherCoursesPageState>(find.byType(TeacherCoursesPage))
+            .backToCourses();
+        await tester.pumpAndSettle();
+        workspace.selectSection(8);
+        await tester.pumpAndSettle();
+        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        expect(
+          tester
+              .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
+              .initialLocation,
+          isNull,
+        );
         expect(tester.takeException(), isNull);
       },
     );
