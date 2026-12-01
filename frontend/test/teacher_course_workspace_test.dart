@@ -18,6 +18,77 @@ class _ExpansionStateBucket extends PageStorageBucket {
 }
 
 void main() {
+  for (final fails in [false, true]) {
+    testWidgets('Stale course response cannot replace selection: $fails', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 1500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final delayed = Completer<dynamic>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TeacherCourseWorkspace(
+                load: (path) async {
+                  if (path == '/api/teaching/courses') {
+                    return [
+                      {'id': 'c1', 'title': 'First course'},
+                    ];
+                  }
+                  if (path == '/api/courses/c2/modules') {
+                    return delayed.future;
+                  }
+                  if (path.endsWith('/modules')) {
+                    return [
+                      {'id': 'm1', 'title': 'Module'},
+                    ];
+                  }
+                  if (path.endsWith('/lessons')) {
+                    return [
+                      {
+                        'id': 'l1',
+                        'title': 'Selected lesson',
+                        'contentText': 'Saved notes',
+                        'publicationStatus': 'DRAFT',
+                      },
+                    ];
+                  }
+                  return <Map<String, dynamic>>[];
+                },
+                submit: (_, body) async => body,
+                update: (_, body) async => body,
+                onPreview: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final state = tester.state<TeacherCourseWorkspaceState>(
+        find.byType(TeacherCourseWorkspace),
+      );
+      final oldRequest = state.openCourse({'id': 'c2', 'title': 'Old course'});
+      await tester.pump();
+      await state.openCourse({'id': 'c1', 'title': 'First course'});
+      if (fails) {
+        delayed.completeError(Exception('Delayed failure'));
+      } else {
+        delayed.complete(<Map<String, dynamic>>[]);
+      }
+      await oldRequest;
+      await tester.pumpAndSettle();
+      expect(state.course?['id'], 'c1');
+      expect(state.lesson?['id'], 'l1');
+      expect(state.title.text, 'Selected lesson');
+      expect(state.notes.text, 'Saved notes');
+      expect(state.loading, isFalse);
+      expect(state.error, isNull);
+      expect(tester.takeException(), isNull);
+    });
+  }
   for (final action in ['save', 'discard', 'stay', 'failed save']) {
     testWidgets('Unsaved lesson preview: $action', (tester) async {
       tester.view.physicalSize = const Size(1440, 1500);

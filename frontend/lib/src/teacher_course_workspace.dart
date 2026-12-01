@@ -79,6 +79,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   late final void Function() removeBrowserExitGuard;
   String? error;
   int courseSelectionRevision = 0;
+  int _courseLoadRevision = 0;
   static const navy = Color(0xff092b49), gold = Color(0xffac7b16);
 
   @override
@@ -206,6 +207,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
     String? restoreLessonId,
   }) async {
     if (!await canLeave() || !mounted) return;
+    final revision = ++_courseLoadRevision;
     setState(() {
       loading = true;
       error = null;
@@ -214,11 +216,13 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
       final rows = recordList(
         await widget.load('/api/courses/${selected['id']}/modules'),
       );
+      if (!mounted || revision != _courseLoadRevision) return;
       final loaded = <String, List<Map<String, dynamic>>>{};
       for (final row in rows) {
         loaded['${row['id']}'] = recordList(
           await widget.load('/api/courses/modules/${row['id']}/lessons'),
         );
+        if (!mounted || revision != _courseLoadRevision) return;
       }
       if (!mounted) return;
       setState(() {
@@ -251,7 +255,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
         }
       });
     } catch (_) {
-      if (mounted) {
+      if (mounted && revision == _courseLoadRevision) {
         setState(() {
           loading = false;
           error = 'Could not load the course outline. Try again.';
