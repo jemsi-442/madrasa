@@ -107,6 +107,11 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   }
 
   Future<void> initialize() async {
+    if (!mounted) return;
+    setState(() {
+      loading = true;
+      error = null;
+    });
     try {
       final rows = recordList(await widget.load('/api/teaching/courses'));
       if (!mounted) return;
@@ -1149,10 +1154,14 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
           panel(
             Column(
               children: [
-                const Text('No assigned courses available.'),
+                Text(
+                  error == null
+                      ? 'No assigned courses available.'
+                      : 'Courses are temporarily unavailable.',
+                ),
                 TextButton(
                   onPressed: initialize,
-                  child: const Text('Check courses'),
+                  child: Text(error == null ? 'Check courses' : 'Try again'),
                 ),
               ],
             ),

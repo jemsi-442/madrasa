@@ -18,6 +18,46 @@ class _ExpansionStateBucket extends PageStorageBucket {
 }
 
 void main() {
+  testWidgets('Course failure retries without showing a false empty state', (
+    tester,
+  ) async {
+    var attempts = 0;
+    final retry = Completer<List<Map<String, dynamic>>>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TeacherCourseWorkspace(
+              load: (path) async {
+                attempts++;
+                if (attempts == 1) throw Exception('Offline');
+                return retry.future;
+              },
+              submit: (_, body) async => body,
+              update: (_, body) async => body,
+              onPreview: (_, _, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Courses are temporarily unavailable.'), findsOneWidget);
+    expect(find.text('No assigned courses available.'), findsNothing);
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(
+      find.text('Could not load courses. Please try again.'),
+      findsNothing,
+    );
+    retry.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.text('No assigned courses available.'), findsOneWidget);
+    expect(find.text('Courses are temporarily unavailable.'), findsNothing);
+    expect(attempts, 2);
+  });
+
   testWidgets(
     'Reorder ignores filtered and stale drags but saves valid order',
     (tester) async {
