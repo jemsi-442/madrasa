@@ -388,12 +388,14 @@ class _WorkspaceVisit {
     this.childId,
     this.finance,
     this.period,
+    this.courseLocation,
   });
   final int index;
   final String? classId, childId;
   final Map<String, dynamic>? student;
   final Map<String, dynamic>? period;
   final FinanceDestination? finance;
+  final TeacherCourseLocation? courseLocation;
 
   bool sameAs(_WorkspaceVisit other) =>
       index == other.index &&
@@ -497,6 +499,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     classId: teachingClassId,
     student: teachingStudent,
     period: teachingPeriod,
+    courseLocation: teachingCourseLocation,
     childId: familyChildId,
     finance: widget.state.session?.role == 'ACCOUNTANT'
         ? financeDestination
@@ -523,7 +526,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if (!await leaveTeacherDraft() || !mounted) return;
       contentFocus.requestFocus();
       setState(() {
-        if (resetTeacherCourse) teachingCourseLocation = null;
         if (home) {
           visits.clear();
         } else if (back) {
@@ -531,6 +533,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         } else {
           visits.add(currentVisit);
           if (visits.length > 30) visits.removeAt(0);
+        }
+        if (back) {
+          teachingCourseLocation = visit.courseLocation;
+        } else if (resetTeacherCourse) {
+          teachingCourseLocation = null;
         }
         selectedIndex = visit.index;
         learnerCourseOpen = false;

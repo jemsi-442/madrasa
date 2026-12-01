@@ -316,6 +316,41 @@ void main() {
     );
 
     testWidgets(
+      'back restores lesson after visiting another class course at $width',
+      (tester) async {
+        await showWorkspace(tester, 'TEACHER', width: width);
+        final dynamic workspace = tester.state(find.byType(WorkspaceScreen));
+        workspace.openTeacher(5, classId: 'class-1');
+        await tester.pumpAndSettle();
+        final location = TeacherCourseLocation(
+          course: {'id': 'c'},
+          module: {'id': 'm'},
+          lessonId: 'l',
+        );
+        tester
+            .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
+            .onRecordLearning!(location, TeacherLearningDestination.quran);
+        await tester.pumpAndSettle();
+        workspace.openTeacher(5, classId: 'class-2');
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
+              .initialLocation,
+          isNull,
+        );
+        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        final course = tester.widget<TeacherCoursesPage>(
+          find.byType(TeacherCoursesPage),
+        );
+        expect(course.classId, 'class-1');
+        expect(course.initialLocation, same(location));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
       'teacher record journey preserves class and clears stale learner at $width',
       (tester) async {
         await showWorkspace(tester, 'TEACHER', width: width);
