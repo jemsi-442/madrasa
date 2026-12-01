@@ -160,6 +160,23 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
     return action == 'discard';
   }
 
+  Future<void> previewLesson() async {
+    if (confirmingExit ||
+        saving ||
+        course == null ||
+        module == null ||
+        lesson == null) {
+      return;
+    }
+    confirmingExit = true;
+    try {
+      if (!await canLeave() || !mounted) return;
+      widget.onPreview(course!, module!, lesson!);
+    } finally {
+      confirmingExit = false;
+    }
+  }
+
   Future<void> leaveWorkspace(Object? result) async {
     if (confirmingExit || saving) return;
     confirmingExit = true;
@@ -791,9 +808,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
                 'Edit lesson',
                 icon: Icons.edit_note,
                 action: OutlinedButton.icon(
-                  onPressed: dirty || saving
-                      ? null
-                      : () => widget.onPreview(course!, module!, lesson!),
+                  onPressed: saving ? null : previewLesson,
                   icon: const Icon(Icons.visibility_outlined),
                   label: const Text('Preview lesson'),
                 ),
@@ -862,7 +877,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
               const Divider(height: 40),
               if (dirty)
                 const Text(
-                  'Save your changes before publishing or previewing.',
+                  'Save before publishing. Preview lets you save or use the saved version.',
                 ),
               if (!dirty)
                 TeacherLessonAccess(

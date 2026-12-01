@@ -18,6 +18,92 @@ class _ExpansionStateBucket extends PageStorageBucket {
 }
 
 void main() {
+  for (final action in ['save', 'discard', 'stay', 'failed save']) {
+    testWidgets('Unsaved lesson preview: $action', (tester) async {
+      tester.view.physicalSize = const Size(1440, 1500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      Map<String, dynamic>? preview;
+      var writes = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TeacherCourseWorkspace(
+                load: (path) async {
+                  if (path == '/api/teaching/courses') {
+                    return [
+                      {'id': 'c1', 'title': 'Course'},
+                    ];
+                  }
+                  if (path.endsWith('/modules')) {
+                    return [
+                      {'id': 'm1', 'title': 'Module'},
+                    ];
+                  }
+                  if (path.endsWith('/lessons')) {
+                    return [
+                      {
+                        'id': 'l1',
+                        'title': 'Lesson',
+                        'contentText': 'Saved notes',
+                        'publicationStatus': 'DRAFT',
+                      },
+                    ];
+                  }
+                  return <Map<String, dynamic>>[];
+                },
+                submit: (_, body) async => body,
+                update: (_, body) async {
+                  writes++;
+                  if (action == 'failed save') throw Exception('Unavailable');
+                  return body;
+                },
+                onPreview: (_, _, lesson) => preview = Map.of(lesson),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final state = tester.state<TeacherCourseWorkspaceState>(
+        find.byType(TeacherCourseWorkspace),
+      );
+      state.notes.text = 'Edited notes';
+      state.updateDirtyState();
+      await tester.pumpAndSettle();
+      final button = find.widgetWithText(OutlinedButton, 'Preview lesson');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await state.previewLesson();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(
+        find.text(
+          action == 'discard'
+              ? 'Discard'
+              : action == 'stay'
+              ? 'Keep editing'
+              : 'Save and continue',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(writes, action.contains('save') ? 1 : 0);
+      if (action == 'save' || action == 'discard') {
+        expect(
+          preview?['contentText'],
+          action == 'save' ? 'Edited notes' : 'Saved notes',
+        );
+      } else {
+        expect(preview, isNull);
+        expect(state.dirty, isTrue);
+        expect(state.notes.text, 'Edited notes');
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Preview returns to the selected course and lesson', (
     tester,
   ) async {
