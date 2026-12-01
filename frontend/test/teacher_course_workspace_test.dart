@@ -70,6 +70,7 @@ void main() {
       final state = tester.state<TeacherCourseWorkspaceState>(
         find.byType(TeacherCourseWorkspace),
       );
+      state.title.text = 'Edited title';
       state.notes.text = 'Edited notes';
       state.updateDirtyState();
       await tester.pumpAndSettle();
@@ -91,13 +92,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(writes, action.contains('save') ? 1 : 0);
       if (action == 'save' || action == 'discard') {
-        expect(
-          preview?['contentText'],
-          action == 'save' ? 'Edited notes' : 'Saved notes',
-        );
+        final expectedTitle = action == 'save' ? 'Edited title' : 'Lesson';
+        final expectedNotes = action == 'save' ? 'Edited notes' : 'Saved notes';
+        expect(preview?['title'], expectedTitle);
+        expect(preview?['contentText'], expectedNotes);
+        expect(state.title.text, expectedTitle);
+        expect(state.notes.text, expectedNotes);
+        expect(state.dirty, isFalse);
+        await state.previewLesson();
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(writes, action == 'save' ? 1 : 0);
       } else {
         expect(preview, isNull);
         expect(state.dirty, isTrue);
+        expect(state.title.text, 'Edited title');
         expect(state.notes.text, 'Edited notes');
       }
       expect(tester.takeException(), isNull);

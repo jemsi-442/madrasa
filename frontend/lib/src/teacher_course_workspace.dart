@@ -157,7 +157,11 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
     );
     if (!mounted) return false;
     if (action == 'save') return save();
-    return action == 'discard';
+    if (action == 'discard' && module != null && lesson != null) {
+      setState(() => select(module!, lesson!));
+      return true;
+    }
+    return false;
   }
 
   Future<void> previewLesson() async {
