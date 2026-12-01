@@ -80,6 +80,8 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   bool _creating = false;
   late final void Function() removeBrowserExitGuard;
   String? error;
+  String? _failedCourseName;
+  VoidCallback? _retryCourse;
   int courseSelectionRevision = 0;
   int _courseLoadRevision = 0;
   static const navy = Color(0xff092b49), gold = Color(0xffac7b16);
@@ -229,6 +231,8 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
     setState(() {
       loading = true;
       error = null;
+      _failedCourseName = null;
+      _retryCourse = null;
     });
     try {
       final rows = recordList(
@@ -276,7 +280,12 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
       if (mounted && revision == _courseLoadRevision) {
         setState(() {
           loading = false;
-          error = 'Could not load the course outline. Try again.';
+          _failedCourseName = recordText(selected['title']);
+          _retryCourse = () => openCourse(
+            selected,
+            restoreModuleId: restoreModuleId,
+            restoreLessonId: restoreLessonId,
+          );
         });
       }
     }
@@ -1148,9 +1157,45 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
             ),
           ),
         const SizedBox(height: 20),
+        if (_failedCourseName != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: const Color(0xfffff8e8),
+              border: Border.all(color: const Color(0xffead8aa)),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Could not open $_failedCourseName',
+                  style: const TextStyle(
+                    color: navy,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  course == null
+                      ? 'Try loading this course again.'
+                      : 'Your current course and lesson are still available.',
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: loading || saving ? null : _retryCourse,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry course'),
+                ),
+              ],
+            ),
+          ),
         if (loading)
           const LinearProgressIndicator()
-        else if (course == null)
+        else if (course == null && _failedCourseName == null)
           panel(
             Column(
               children: [
@@ -1166,7 +1211,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
               ],
             ),
           )
-        else ...[
+        else if (course != null) ...[
           LayoutBuilder(
             builder: (context, constraints) => constraints.maxWidth >= 1000
                 ? Row(

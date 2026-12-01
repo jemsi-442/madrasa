@@ -18,6 +18,139 @@ class _ExpansionStateBucket extends PageStorageBucket {
 }
 
 void main() {
+  for (final failureStage in ['modules', 'lessons']) {
+    testWidgets('Initial $failureStage failure can retry without empty state', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 1500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var failed = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TeacherCourseWorkspace(
+                load: (path) async {
+                  if (path == '/api/teaching/courses') {
+                    return [
+                      {'id': 'c1', 'title': 'Test course'},
+                    ];
+                  }
+                  if (path.endsWith('/$failureStage') && !failed) {
+                    failed = true;
+                    throw Exception('Offline');
+                  }
+                  if (path.endsWith('/modules')) {
+                    return [
+                      {'id': 'm1', 'title': 'Test module'},
+                    ];
+                  }
+                  return [
+                    {
+                      'id': 'l1',
+                      'title': 'Test lesson',
+                      'contentText': 'Notes',
+                      'publicationStatus': 'DRAFT',
+                    },
+                  ];
+                },
+                submit: (_, body) async => body,
+                update: (_, body) async => body,
+                onPreview: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Could not open Test course'), findsOneWidget);
+      expect(find.text('No assigned courses available.'), findsNothing);
+      await tester.tap(find.text('Retry course'));
+      await tester.pumpAndSettle();
+      final state = tester.state<TeacherCourseWorkspaceState>(
+        find.byType(TeacherCourseWorkspace),
+      );
+      expect(state.lesson?['id'], 'l1');
+      expect(find.text('Retry course'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'Failed course switch preserves notes and retry respects dirty guard',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 1500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var secondAttempts = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TeacherCourseWorkspace(
+                load: (path) async {
+                  if (path == '/api/teaching/courses') {
+                    return [
+                      {'id': 'c1', 'title': 'First'},
+                      {'id': 'c2', 'title': 'Second'},
+                    ];
+                  }
+                  if (path == '/api/courses/c2/modules' &&
+                      ++secondAttempts == 1) {
+                    throw Exception('Offline');
+                  }
+                  if (path.endsWith('/modules')) {
+                    return [
+                      {'id': 'm1', 'title': 'Module'},
+                    ];
+                  }
+                  return [
+                    {
+                      'id': 'l1',
+                      'title': 'Lesson',
+                      'contentText': 'Saved notes',
+                      'publicationStatus': 'DRAFT',
+                    },
+                  ];
+                },
+                submit: (_, body) async => body,
+                update: (_, body) async => body,
+                onPreview: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final state = tester.state<TeacherCourseWorkspaceState>(
+        find.byType(TeacherCourseWorkspace),
+      );
+      await state.openCourse({'id': 'c2', 'title': 'Second'});
+      await tester.pumpAndSettle();
+      expect(state.course?['id'], 'c1');
+      expect(state.lesson?['id'], 'l1');
+      state.notes.text = 'Unsaved teacher notes';
+      state.updateDirtyState();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry course'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      expect(secondAttempts, 1);
+      expect(state.notes.text, 'Unsaved teacher notes');
+      await tester.tap(find.text('Retry course'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(state.course?['id'], 'c2');
+      expect(secondAttempts, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Course failure retries without showing a false empty state', (
     tester,
   ) async {
