@@ -18,11 +18,15 @@ class TeacherCourseWorkspace extends StatefulWidget {
     required this.onPreview,
     this.upload,
     this.apiBaseUrl = '',
+    this.initialCourseId,
+    this.initialModuleId,
+    this.initialLessonId,
   });
   final PageLoader load;
   final CourseWrite submit, update;
   final LessonUploader? upload;
   final String apiBaseUrl;
+  final String? initialCourseId, initialModuleId, initialLessonId;
   final void Function(
     Map<String, dynamic>,
     Map<String, dynamic>,
@@ -103,7 +107,15 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
       if (!mounted) return;
       courses = rows;
       if (rows.isNotEmpty) {
-        await openCourse(rows.first);
+        final selected = rows.firstWhere(
+          (row) => '${row['id']}' == widget.initialCourseId,
+          orElse: () => rows.first,
+        );
+        await openCourse(
+          selected,
+          restoreModuleId: widget.initialModuleId,
+          restoreLessonId: widget.initialLessonId,
+        );
       } else {
         setState(() => loading = false);
       }
@@ -167,7 +179,11 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
     }
   }
 
-  Future<void> openCourse(Map<String, dynamic> selected) async {
+  Future<void> openCourse(
+    Map<String, dynamic> selected, {
+    String? restoreModuleId,
+    String? restoreLessonId,
+  }) async {
     if (!await canLeave() || !mounted) return;
     setState(() {
       loading = true;
@@ -196,6 +212,16 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
         module = null;
         dirty = false;
         loading = false;
+        // Restore only from freshly loaded, authorised course content.
+        for (final row in rows) {
+          if ('${row['id']}' != restoreModuleId) continue;
+          for (final candidate in loaded['${row['id']}']!) {
+            if ('${candidate['id']}' == restoreLessonId) {
+              select(row, candidate);
+              return;
+            }
+          }
+        }
         for (final row in rows) {
           if (loaded['${row['id']}']!.isNotEmpty) {
             select(row, loaded['${row['id']}']!.first);

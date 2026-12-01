@@ -18,6 +18,134 @@ class _ExpansionStateBucket extends PageStorageBucket {
 }
 
 void main() {
+  testWidgets('Preview returns to the selected course and lesson', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TeacherCoursesPage(
+              load: (path) async {
+                if (path == '/api/teaching/courses') {
+                  return [
+                    {'id': 'c1', 'title': 'First course'},
+                    {'id': 'c2', 'title': 'Second course'},
+                  ];
+                }
+                if (path.endsWith('/modules')) {
+                  final id = path.contains('/c2/') ? 'm2' : 'm1';
+                  return [
+                    {'id': id, 'title': 'Module $id'},
+                  ];
+                }
+                if (path.endsWith('/lessons')) {
+                  return [
+                    {
+                      'id': 'l1',
+                      'title': 'First lesson',
+                      'contentText': 'First notes',
+                      'publicationStatus': 'DRAFT',
+                    },
+                    {
+                      'id': 'l2',
+                      'title': 'Second lesson',
+                      'contentText': 'Second notes',
+                      'publicationStatus': 'DRAFT',
+                    },
+                  ];
+                }
+                return <Map<String, dynamic>>[];
+              },
+              submit: (_, body) async => body,
+              update: (_, body) async => body,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final workspace = tester.state<TeacherCourseWorkspaceState>(
+      find.byType(TeacherCourseWorkspace),
+    );
+    await workspace.openCourse(
+      workspace.courses[1],
+      restoreModuleId: 'm2',
+      restoreLessonId: 'l2',
+    );
+    await tester.pumpAndSettle();
+    final preview = find.widgetWithText(OutlinedButton, 'Preview lesson');
+    await tester.ensureVisible(preview);
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    final back = find.text('All my courses');
+    await tester.ensureVisible(back);
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    final restored = tester.state<TeacherCourseWorkspaceState>(
+      find.byType(TeacherCourseWorkspace),
+    );
+    expect(restored.course?['id'], 'c2');
+    expect(restored.module?['id'], 'm2');
+    expect(restored.lesson?['id'], 'l2');
+    expect(restored.notes.text, 'Second notes');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Unavailable restored selection falls back to fetched content', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TeacherCourseWorkspace(
+              initialCourseId: 'removed-course',
+              initialModuleId: 'removed-module',
+              initialLessonId: 'removed-lesson',
+              load: (path) async {
+                if (path == '/api/teaching/courses') {
+                  return [
+                    {'id': 'c1', 'title': 'Available course'},
+                  ];
+                }
+                if (path.endsWith('/modules')) {
+                  return [
+                    {'id': 'm1', 'title': 'Available module'},
+                  ];
+                }
+                return [
+                  {
+                    'id': 'l1',
+                    'title': 'Available lesson',
+                    'contentText': 'Current notes',
+                    'publicationStatus': 'DRAFT',
+                  },
+                ];
+              },
+              submit: (_, body) async => body,
+              update: (_, body) async => body,
+              onPreview: (_, _, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final state = tester.state<TeacherCourseWorkspaceState>(
+      find.byType(TeacherCourseWorkspace),
+    );
+    expect(state.course?['id'], 'c1');
+    expect(state.module?['id'], 'm1');
+    expect(state.lesson?['id'], 'l1');
+    expect(state.notes.text, 'Current notes');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Course page guards sidebar departure with unsaved notes', (
     tester,
   ) async {

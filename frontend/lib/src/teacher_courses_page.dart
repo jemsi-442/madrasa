@@ -55,6 +55,7 @@ class TeacherCoursesPage extends StatefulWidget {
 
 class TeacherCoursesPageState extends State<TeacherCoursesPage> {
   final authoringKey = GlobalKey<TeacherCourseWorkspaceState>();
+  late TeacherCourseLocation? authoringLocation = widget.initialLocation;
 
   Future<bool> confirmLeave() async =>
       await authoringKey.currentState?.canLeave() ?? true;
@@ -565,6 +566,9 @@ class TeacherCoursesPageState extends State<TeacherCoursesPage> {
       course == null && widget.submit != null && widget.update != null
       ? TeacherCourseWorkspace(
           key: authoringKey,
+          initialCourseId: authoringLocation?.course['id']?.toString(),
+          initialModuleId: authoringLocation?.module['id']?.toString(),
+          initialLessonId: authoringLocation?.lessonId,
           load: widget.load,
           submit: widget.submit!,
           update: widget.update!,
@@ -572,6 +576,11 @@ class TeacherCoursesPageState extends State<TeacherCoursesPage> {
           apiBaseUrl: widget.apiBaseUrl,
           onPreview: (selectedCourse, selectedModule, selectedLesson) {
             setState(() {
+              authoringLocation = TeacherCourseLocation(
+                course: Map.of(selectedCourse),
+                module: Map.of(selectedModule),
+                lessonId: '${selectedLesson['id']}',
+              );
               course = selectedCourse;
               module = selectedModule;
               lessonId = '${selectedLesson['id']}';
