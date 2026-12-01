@@ -77,6 +77,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   bool loading = true, saving = false, dirty = false;
   bool confirmingExit = false, allowExit = false;
   bool _confirmingChanges = false;
+  bool _creating = false;
   late final void Function() removeBrowserExitGuard;
   String? error;
   int courseSelectionRevision = 0;
@@ -86,7 +87,9 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   @override
   void initState() {
     super.initState();
-    removeBrowserExitGuard = guardBrowserExit(() => dirty || saving);
+    removeBrowserExitGuard = guardBrowserExit(
+      () => dirty || saving || _creating,
+    );
     initialize();
   }
 
@@ -132,7 +135,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   }
 
   Future<bool> canLeave() async {
-    if (!mounted || saving || _confirmingChanges) return false;
+    if (!mounted || saving || _confirmingChanges || _creating) return false;
     if (!dirty) return true;
     _confirmingChanges = true;
     try {
@@ -332,7 +335,25 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   }
 
   Future<void> add({Map<String, dynamic>? parent}) async {
-    if (!await canLeave() || !mounted || course == null) return;
+    if (!await canLeave() ||
+        !mounted ||
+        course == null ||
+        loading ||
+        _creating) {
+      return;
+    }
+    _creating = true;
+    try {
+      await _showCreationDialog(parent: parent, courseId: '${course!['id']}');
+    } finally {
+      _creating = false;
+    }
+  }
+
+  Future<void> _showCreationDialog({
+    Map<String, dynamic>? parent,
+    required String courseId,
+  }) async {
     String value = '';
     final formKey = GlobalKey<FormState>();
     bool submitting = false;
@@ -362,7 +383,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
               final result = recordMap(
                 await widget.submit(
                   parent == null
-                      ? '/api/courses/${course!['id']}/modules'
+                      ? '/api/courses/$courseId/modules'
                       : '/api/courses/modules/${parent['id']}/lessons',
                   {
                     'title': value.trim(),
@@ -471,7 +492,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   );
 
   Future<void> reorder(int from, int to, {Map<String, dynamic>? parent}) async {
-    if (saving || loading) return;
+    if (saving || loading || _creating) return;
     final rows = parent == null ? modules : lessons['${parent['id']}']!;
     if (to > from) to--;
     if (from == to) return;

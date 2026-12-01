@@ -488,7 +488,8 @@ void main() {
                       {'id': 'c1', 'title': 'Sample course'},
                     ]
                   : <Map<String, dynamic>>[],
-              submit: (_, body) async {
+              submit: (path, body) async {
+                expect(path, '/api/courses/c1/modules');
                 createAttempts++;
                 if (createAttempts == 1) throw StateError('Connection failed');
                 return creation.future;
@@ -511,6 +512,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add module'));
     await tester.pumpAndSettle();
+    final workspace = tester.state<TeacherCourseWorkspaceState>(
+      find.byType(TeacherCourseWorkspace),
+    );
+    expect(await workspace.canLeave(), isFalse);
+    await workspace.openCourse({'id': 'c2', 'title': 'Another course'});
+    await workspace.add();
+    expect(workspace.course!['id'], 'c1');
+    expect(find.byType(AlertDialog), findsOneWidget);
     await tester.tap(find.text('Create'));
     await tester.pumpAndSettle();
     expect(
@@ -534,6 +543,7 @@ void main() {
     await tester.tap(find.text('Create'));
     await tester.pump();
     expect(createAttempts, 2);
+    expect(await workspace.canLeave(), isFalse);
     expect(find.text('Creating...'), findsOneWidget);
     expect(
       tester
@@ -553,6 +563,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('New module'), findsOneWidget);
+    expect(await workspace.canLeave(), isTrue);
     expect(find.text('All statuses'), findsOneWidget);
     expect(
       find.text('Filtered outline. Clear filters to reorder.'),
