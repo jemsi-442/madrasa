@@ -18,6 +18,65 @@ class _ExpansionStateBucket extends PageStorageBucket {
 }
 
 void main() {
+  testWidgets(
+    'Reorder ignores filtered and stale drags but saves valid order',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 1500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final writes = <Map<String, dynamic>>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TeacherCourseWorkspace(
+                load: (path) async {
+                  if (path == '/api/teaching/courses') {
+                    return [
+                      {'id': 'c1', 'title': 'Course'},
+                    ];
+                  }
+                  if (path.endsWith('/modules')) {
+                    return [
+                      {'id': 'm1', 'title': 'First module'},
+                      {'id': 'm2', 'title': 'Second module'},
+                    ];
+                  }
+                  return <Map<String, dynamic>>[];
+                },
+                submit: (_, body) async => body,
+                update: (_, body) async {
+                  writes.add(body);
+                  return body;
+                },
+                onPreview: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final state = tester.state<TeacherCourseWorkspaceState>(
+        find.byType(TeacherCourseWorkspace),
+      );
+      state.outlineSearch.text = 'First';
+      await state.reorder(0, 2);
+      state.outlineSearch.clear();
+      await state.reorder(-1, 2);
+      await state.reorder(2, 0);
+      await state.reorder(0, 3);
+      await state.reorder(0, 1, parent: {'id': 'missing'});
+      expect(writes, isEmpty);
+      expect(state.modules.map((row) => row['id']), ['m1', 'm2']);
+      await state.reorder(0, 2);
+      await tester.pumpAndSettle();
+      expect(writes.single['ids'], ['m2', 'm1']);
+      expect(writes.single['expectedIds'], ['m1', 'm2']);
+      expect(state.modules.map((row) => row['id']), ['m2', 'm1']);
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final fails in [false, true]) {
     testWidgets('Stale course response cannot replace selection: $fails', (
       tester,

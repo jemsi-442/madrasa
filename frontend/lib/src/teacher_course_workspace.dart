@@ -492,8 +492,24 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   );
 
   Future<void> reorder(int from, int to, {Map<String, dynamic>? parent}) async {
-    if (saving || loading || _creating) return;
-    final rows = parent == null ? modules : lessons['${parent['id']}']!;
+    if (!mounted ||
+        course == null ||
+        saving ||
+        loading ||
+        _creating ||
+        _confirmingChanges ||
+        outlineFiltered) {
+      return;
+    }
+    final rows = parent == null ? modules : lessons['${parent['id']}'];
+    // A drag may finish after its source list has changed.
+    if (rows == null ||
+        from < 0 ||
+        from >= rows.length ||
+        to < 0 ||
+        to > rows.length) {
+      return;
+    }
     if (to > from) to--;
     if (from == to) return;
     final next = List<Map<String, dynamic>>.of(rows);
@@ -537,7 +553,12 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
 
   Widget dragHandle(int index, String label) => ReorderableDragStartListener(
     index: index,
-    enabled: !saving && !loading && !outlineFiltered,
+    enabled:
+        !saving &&
+        !loading &&
+        !_creating &&
+        !_confirmingChanges &&
+        !outlineFiltered,
     child: Tooltip(
       message: outlineFiltered
           ? 'Clear filters to reorder'
