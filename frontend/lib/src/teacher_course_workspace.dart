@@ -76,6 +76,7 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   Map<String, dynamic>? course, module, lesson;
   bool loading = true, saving = false, dirty = false;
   bool confirmingExit = false, allowExit = false;
+  bool _confirmingChanges = false;
   late final void Function() removeBrowserExitGuard;
   String? error;
   int courseSelectionRevision = 0;
@@ -131,8 +132,17 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
   }
 
   Future<bool> canLeave() async {
-    if (saving) return false;
+    if (!mounted || saving || _confirmingChanges) return false;
     if (!dirty) return true;
+    _confirmingChanges = true;
+    try {
+      return await _confirmLessonChanges();
+    } finally {
+      _confirmingChanges = false;
+    }
+  }
+
+  Future<bool> _confirmLessonChanges() async {
     final action = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(

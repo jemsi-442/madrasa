@@ -150,6 +150,13 @@ void main() {
       await tester.tap(button);
       await tester.pumpAndSettle();
       await state.previewLesson();
+      bool? competingNavigationAllowed;
+      final competingNavigation = state.canLeave().then((allowed) {
+        competingNavigationAllowed = allowed;
+      });
+      await tester.pumpAndSettle();
+      expect(competingNavigationAllowed, isFalse);
+      await competingNavigation;
       expect(find.byType(AlertDialog), findsOneWidget);
       await tester.tap(
         find.text(
