@@ -177,6 +177,28 @@ ParentPortalPage portal(
 );
 
 void main() {
+  for (final width in [390.0, 1440.0]) {
+    testWidgets('child cards use responsive columns at $width', (tester) async {
+      screen(tester, width);
+      await tester.pumpWidget(host(portal(1)));
+      await tester.pumpAndSettle();
+      final first = tester.getTopLeft(
+        find.byKey(const ValueKey('parent-child-card-1')),
+      );
+      final second = tester.getTopLeft(
+        find.byKey(const ValueKey('parent-child-card-2')),
+      );
+      if (width >= 1100) {
+        expect(second.dy, first.dy);
+        expect(second.dx, greaterThan(first.dx));
+      } else {
+        expect(second.dx, first.dx);
+        expect(second.dy, greaterThan(first.dy));
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test(
     'parent navigation exposes implemented pages, never admin endpoints',
     () {

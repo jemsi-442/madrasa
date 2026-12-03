@@ -341,81 +341,90 @@ class _ParentPortalPageState extends State<ParentPortalPage> {
     ]);
   }
 
-  Widget childCards(List<Map<String, dynamic>> children) => stack([
-    for (final child in children)
-      panel(
-        recordText(child['fullName']),
-        stack([
-          StudentIdentity(
-            child,
-            subtitle:
-                '${recordText(recordMap(child['currentClass'])['name'], 'No class assigned')} | ${recordText(recordMap(child['branch'])['name'])}',
-          ),
-          TeacherTag(friendlyStatus(child['status'])),
-          MetricRow(
-            children: [
-              metric(
-                'Attendance',
-                recordMap(child['attendance'])['rate'] == null
-                    ? 'No records'
-                    : '${recordMap(child['attendance'])['rate']}%',
-                Icons.calendar_month_outlined,
-                blue,
-                'This month',
-              ),
-              metric(
-                "Qur'an memorised",
-                '${recordMap(child['quran'])['percent']}%',
-                Icons.menu_book_outlined,
-                forest,
-                'Independent ayahs recorded',
-              ),
-              metric(
-                'Academic year',
-                recordMap(child['currentClass'])['academicYear'] ??
-                    'Unassigned',
-                Icons.school_outlined,
-                gold,
-                'Current enrolment',
-              ),
-              metric(
-                'Student number',
-                child['admissionNo'],
-                Icons.badge_outlined,
-                blue,
-                'School-issued identifier',
-              ),
-            ],
-          ),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              FilledButton.icon(
-                onPressed: () {
-                  widget.onChildSelected('${child['id']}');
-                  setState(() => profileId = '${child['id']}');
-                },
-                icon: const Icon(Icons.person_outline),
-                label: const Text('View profile'),
-              ),
-              OutlinedButton(
-                onPressed: () => widget.onOpen(3, childId: '${child['id']}'),
-                child: const Text("Qur'an progress"),
-              ),
-              OutlinedButton(
-                onPressed: () => widget.onOpen(2, childId: '${child['id']}'),
-                child: const Text('Attendance'),
-              ),
-              OutlinedButton(
-                onPressed: () => widget.onOpen(5, childId: '${child['id']}'),
-                child: const Text('Payments'),
-              ),
-            ],
-          ),
-        ]),
+  Widget childCards(List<Map<String, dynamic>> children) => LayoutBuilder(
+    builder: (context, constraints) {
+      final columns = constraints.maxWidth >= 1100 ? 2 : 1;
+      final width = (constraints.maxWidth - (columns - 1) * 20) / columns;
+      return Wrap(
+        spacing: 20,
+        runSpacing: 20,
+        children: [
+          for (final child in children)
+            SizedBox(
+              key: ValueKey('parent-child-card-${child['id']}'),
+              width: width,
+              child: childCard(child),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget childCard(Map<String, dynamic> child) => SurfacePanel(
+    child: stack([
+      StudentIdentity(
+        child,
+        subtitle:
+            '${recordText(recordMap(child['currentClass'])['name'], 'No class assigned')} | ${recordText(recordMap(child['branch'])['name'])}',
       ),
-  ]);
+      TeacherTag(friendlyStatus(child['status'])),
+      const Divider(height: 1),
+      detail('Student number', recordText(child['admissionNo'])),
+      detail(
+        'Academic year',
+        recordMap(child['currentClass'])['academicYear'] ?? 'Unassigned',
+      ),
+      MetricRow(
+        children: [
+          metric(
+            'Attendance',
+            recordMap(child['attendance'])['rate'] == null
+                ? 'No records'
+                : '${recordMap(child['attendance'])['rate']}%',
+            Icons.calendar_month_outlined,
+            blue,
+            'This month',
+          ),
+          metric(
+            "Qur'an memorised",
+            recordMap(child['quran'])['percent'] == null
+                ? 'No records'
+                : '${recordMap(child['quran'])['percent']}%',
+            Icons.menu_book_outlined,
+            forest,
+            'Independent ayahs recorded',
+          ),
+        ],
+      ),
+      const Divider(height: 1),
+      Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          FilledButton.icon(
+            onPressed: () {
+              widget.onChildSelected('${child['id']}');
+              setState(() => profileId = '${child['id']}');
+            },
+            icon: const Icon(Icons.person_outline),
+            label: const Text('View profile'),
+          ),
+          OutlinedButton(
+            onPressed: () => widget.onOpen(3, childId: '${child['id']}'),
+            child: const Text("Qur'an progress"),
+          ),
+          OutlinedButton(
+            onPressed: () => widget.onOpen(2, childId: '${child['id']}'),
+            child: const Text('Attendance'),
+          ),
+          OutlinedButton(
+            onPressed: () => widget.onOpen(5, childId: '${child['id']}'),
+            child: const Text('Payments'),
+          ),
+        ],
+      ),
+    ]),
+  );
 
   Widget detail(String label, dynamic value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
