@@ -177,6 +177,82 @@ ParentPortalPage portal(
 );
 
 void main() {
+  testWidgets('overview actions retain the selected child', (tester) async {
+    screen(tester, 1440);
+    final opened = <(int, String?)>[];
+    await tester.pumpWidget(
+      host(
+        ParentPortalPage(
+          load: familyLoad,
+          page: 0,
+          childId: '2',
+          onChildSelected: (_) {},
+          onOpen: (page, {childId}) => opened.add((page, childId)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final label in [
+      'Child profile',
+      'Attendance records',
+      'Invoices & payments',
+      'Academic progress',
+    ]) {
+      final action = find.text(label);
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+    }
+    expect(opened, [(1, '2'), (2, '2'), (5, '2'), (8, '2')]);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final hasRecords in [false, true]) {
+    testWidgets(
+      'overview distinguishes missing Quran data from zero: $hasRecords',
+      (tester) async {
+        screen(tester, 1440);
+        await tester.pumpWidget(
+          host(
+            portal(
+              0,
+              load: (path) async => {
+                'guardian': guardian,
+                'month': '2026-09',
+                'children': [
+                  {
+                    ...child,
+                    'quran': hasRecords
+                        ? {
+                            'percent': 0,
+                            'memorisedAyahs': 0,
+                            'totalAyahs': 6236,
+                          }
+                        : <String, dynamic>{},
+                  },
+                ],
+                'announcements': [notice],
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('null%'), findsNothing);
+        expect(
+          find.text(
+            'No memorisation records are available for this child yet.',
+          ),
+          hasRecords ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.byType(RingChart),
+          hasRecords ? findsOneWidget : findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final width in [390.0, 1440.0]) {
     testWidgets('child cards use responsive columns at $width', (tester) async {
       screen(tester, width);

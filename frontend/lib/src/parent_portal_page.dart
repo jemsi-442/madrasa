@@ -216,6 +216,7 @@ class _ParentPortalPageState extends State<ParentPortalPage> {
   Widget dashboard(Map<String, dynamic> overview, Map<String, dynamic> child) {
     final attendance = recordMap(child['attendance']),
         quran = recordMap(child['quran']);
+    final hasQuranRecords = quran['percent'] != null;
     return stack([
       MetricRow(
         children: [
@@ -230,10 +231,12 @@ class _ParentPortalPageState extends State<ParentPortalPage> {
           ),
           metric(
             "Qur'an memorised",
-            '${quran['percent']}%',
+            hasQuranRecords ? '${quran['percent']}%' : 'No records',
             Icons.menu_book_outlined,
             forest,
-            '${quran['memorisedAyahs']} of ${quran['totalAyahs']} ayahs',
+            hasQuranRecords
+                ? '${quran['memorisedAyahs']} of ${quran['totalAyahs']} ayahs'
+                : 'Teacher records will appear here',
           ),
           metric(
             'Current class',
@@ -259,24 +262,29 @@ class _ParentPortalPageState extends State<ParentPortalPage> {
               child,
               subtitle: 'Independent memorisation recorded by the teacher',
             ),
-            RingChart(
-              percentageDigits: 1,
-              items: [
-                ChartDatum(
-                  'Memorised',
-                  recordNumber(quran['memorisedAyahs']),
-                  forest,
-                ),
-                ChartDatum(
-                  'No independent record',
-                  recordNumber(quran['totalAyahs']) -
-                      recordNumber(quran['memorisedAyahs']),
-                  line,
-                ),
-              ],
-              center: '${quran['percent']}%',
-              caption: 'of the whole Qur\'an',
-            ),
+            if (hasQuranRecords)
+              RingChart(
+                percentageDigits: 1,
+                items: [
+                  ChartDatum(
+                    'Memorised',
+                    recordNumber(quran['memorisedAyahs']),
+                    forest,
+                  ),
+                  ChartDatum(
+                    'No independent record',
+                    recordNumber(quran['totalAyahs']) -
+                        recordNumber(quran['memorisedAyahs']),
+                    line,
+                  ),
+                ],
+                center: '${quran['percent']}%',
+                caption: 'of the whole Qur\'an',
+              )
+            else
+              const TeacherNotice(
+                'No memorisation records are available for this child yet.',
+              ),
             OutlinedButton(
               onPressed: () => widget.onOpen(3, childId: '${child['id']}'),
               child: const Text("View Qur'an progress"),
@@ -300,35 +308,13 @@ class _ParentPortalPageState extends State<ParentPortalPage> {
               recordMap(child['currentClass'])['academicYear'],
             ),
             detail('Joined', shortDate(child['joinedOn'])),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                OutlinedButton(
-                  onPressed: () => widget.onOpen(1, childId: '${child['id']}'),
-                  child: const Text('My children'),
-                ),
-                OutlinedButton(
-                  onPressed: () => widget.onOpen(2, childId: '${child['id']}'),
-                  child: const Text('Attendance records'),
-                ),
-                OutlinedButton(
-                  onPressed: () => widget.onOpen(5, childId: '${child['id']}'),
-                  child: const Text('Invoices & payments'),
-                ),
-                OutlinedButton(
-                  onPressed: () => widget.onOpen(8, childId: '${child['id']}'),
-                  child: const Text('Academic progress'),
-                ),
-              ],
-            ),
           ]),
         ),
         second: panel(
           'Academic reports',
           stack([
             const TeacherNotice(
-              'View school-published learning reports and download the reviewed PDF. Drafts remain private until the administrator publishes them.',
+              'Read published reports and download the school-reviewed PDF. Unpublished drafts are not shown.',
             ),
             OutlinedButton.icon(
               onPressed: () => widget.onOpen(9, childId: '${child['id']}'),
@@ -337,6 +323,102 @@ class _ParentPortalPageState extends State<ParentPortalPage> {
             ),
           ]),
         ),
+      ),
+      panel(
+        'For this child',
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 1000
+                ? 4
+                : constraints.maxWidth >= 560
+                ? 2
+                : 1;
+            final width = (constraints.maxWidth - (columns - 1) * 16) / columns;
+            return Wrap(
+              spacing: 16,
+              runSpacing: 16,
+              children: [
+                for (final action in [
+                  (
+                    1,
+                    'Child profile',
+                    'Class and enrolment details',
+                    Icons.person_outline,
+                    blue,
+                  ),
+                  (
+                    2,
+                    'Attendance records',
+                    'Recorded school days',
+                    Icons.calendar_month_outlined,
+                    forest,
+                  ),
+                  (
+                    5,
+                    'Invoices & payments',
+                    'Check school billing',
+                    Icons.receipt_long_outlined,
+                    gold,
+                  ),
+                  (
+                    8,
+                    'Academic progress',
+                    'Teacher-assessed results',
+                    Icons.insights_outlined,
+                    blue,
+                  ),
+                ])
+                  SizedBox(
+                    width: width,
+                    child: Material(
+                      color: action.$5.withValues(alpha: 0.07),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(
+                          color: action.$5.withValues(alpha: 0.18),
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () =>
+                            widget.onOpen(action.$1, childId: '${child['id']}'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(action.$4, color: action.$5, size: 28),
+                                  const Spacer(),
+                                  Icon(
+                                    Icons.arrow_forward,
+                                    color: action.$5,
+                                    size: 20,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                action.$2,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                action.$3,
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        subtitle: recordText(child['fullName']),
       ),
     ]);
   }
