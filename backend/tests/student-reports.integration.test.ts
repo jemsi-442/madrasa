@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/shared/db/prisma";
-import { env } from "../src/config/env";
 import { api } from "./helpers/api-client";
+
+const sessions = schoolFixtureSessions();
 
 describe("reviewed student reports and protected PDFs", () => {
   let orgId: bigint, otherOrg: bigint, branchId: bigint, classId: bigint, subjectId: bigint;
   let teacher: bigint, otherTeacher: bigint, admin: bigint, parent: bigint, stranger: bigint;
   let child: bigint, peer: bigint, guardianId: bigint, assessmentId: bigint, assessmentReleaseId: bigint;
   let periodId: string, id: string, revision: number, releaseId: string;
-  const auth = (user: bigint) => `Bearer ${jwt.sign({ sub: String(user), orgId: String(orgId),
-    role: user === admin ? "ADMIN" : [teacher, otherTeacher].includes(user) ? "TEACHER" : "PARENT", type: "access" }, env.JWT_SECRET, { expiresIn: "10m" })}`;
+  const auth = (user: bigint) => `Bearer ${sessions.token({ sub: String(user), orgId: String(orgId),
+    role: user === admin ? "ADMIN" : [teacher, otherTeacher].includes(user) ? "TEACHER" : "PARENT", type: "access" })}`;
   const get = (path: string, user = teacher) => api.get(`/api/student-reports${path}`).set("Authorization", auth(user));
   const post = (path: string, body: object, user = teacher) => api.post(`/api/student-reports${path}`).set("Authorization", auth(user)).send(body);
   const family = (user = parent, student = child) => get(`/children/${student}`, user);
@@ -44,8 +45,10 @@ describe("reviewed student reports and protected PDFs", () => {
       await prisma.quranSession.create({ data: { orgId, classId, studentId: child, teacherId: teacher, clientId: randomUUID(),
         requestHash: "0".repeat(64), surahId: 67, ayahFrom: from, ayahTo: to, activity, observation: "INDEPENDENT",
         learnedOn: new Date("2026-09-15"), note: "PRIVATE QURAN NOTE" } });
+    await sessions.start(teacher, otherTeacher, admin, parent, stranger);
   });
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: [orgId, otherOrg].filter(Boolean) } };
     await prisma.reportAssessmentSource.deleteMany({ where }); await prisma.reportRelease.deleteMany({ where });
     await prisma.studentReport.deleteMany({ where }); await prisma.reportingPeriod.deleteMany({ where });
@@ -109,6 +112,8 @@ describe("reviewed student reports and protected PDFs", () => {
     expect(released.status).toBe(200); expect(released.headers["cache-control"]).toBe("no-store");
     expect(released.body.data.items).toHaveLength(1);
     const issued = released.body.data.items[0];
+    expect(released.body.data.meta.latestPublishedOn).toBe(issued.publishedOn);
+    expect((await get(`/children/${child}?page=2`, parent)).body.data.meta.latestPublishedOn).toBe(issued.publishedOn);
     expect(issued.publishedOn).toBe(new Date(new Date(issued.createdAt).getTime() + 3 * 3600000).toISOString().slice(0, 10));
     expect(JSON.stringify(released.body)).not.toMatch(/SECRET PEER|PRIVATE|INTERNAL/);
   });
@@ -129,6 +134,7 @@ describe("reviewed student reports and protected PDFs", () => {
   });
   it("withholds reports whose source publication is retracted, and preserves report history", async () => {
     await prisma.assessmentRelease.update({ where: { id: assessmentReleaseId }, data: { retractedAt: new Date(), retractionReason: "Correction" } });
+    expect((await get(`/children/${child}?page=2`, parent)).body.data.meta.latestPublishedOn).toBeNull();
     expect((await family()).body.data.items).toEqual([]);
     expect((await get(`/children/${child}/${releaseId}/pdf`, parent)).status).toBe(404);
     expect((await get(`/${id}`, admin)).body.data.sourcesCurrent).toBe(false);

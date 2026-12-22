@@ -27,6 +27,7 @@ const guardianSelect = Prisma.validator<Prisma.GuardianSelect>()({
 });
 
 const studentSelect = Prisma.validator<Prisma.StudentSelect>()({
+  learnerUserId: true,
   id: true,
   admissionNo: true,
   fullName: true,
@@ -92,6 +93,7 @@ const toStudentResponse = (student: StudentRecord, authUser?: Pick<Authenticated
   return {
     id: student.id.toString(),
     admissionNo: student.admissionNo,
+    ...(authUser?.role === 'ADMIN' ? { hasLearnerLogin: student.learnerUserId !== null } : {}),
     fullName: student.fullName,
     gender: student.gender,
     dob: isAccountantView ? null : student.dob?.toISOString().slice(0, 10) ?? null,

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { QuranActivity, LearningObservation } from '@prisma/client';
+import { demoStudentName } from './demo-school-names.mjs';
 
 export function demoEventId(key) {
   const hash = createHash('sha256').update(`afaq-teacher-dashboard-v1:${key}`).digest('hex');
@@ -59,7 +60,7 @@ export async function ensureTeacherDashboardDemo(db, now = new Date()) {
         }
         if (!learner) {
           learner = await tx.student.create({ data: { orgId: org.id, branchId: teacher.branchId,
-            classId: schoolClass.id, admissionNo, fullName: `Demo Learner ${group}-${index}`,
+            classId: schoolClass.id, admissionNo, fullName: demoStudentName(group, index),
             notes: 'SYNTHETIC DEMO ONLY. Not a real child record.' } });
           created.learners++;
         }

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { env } from "../src/config/env";
 import { prisma } from "../src/shared/db/prisma";
 import { api } from "./helpers/api-client";
+
+const sessions = schoolFixtureSessions();
 
 describe("teacher and parent course activity through scoped APIs", () => {
   const organizations: bigint[] = [];
@@ -12,8 +14,8 @@ describe("teacher and parent course activity through scoped APIs", () => {
   const inaccessible: bigint[] = [];
   const roles = ["TEACHER", "PARENT"] as const;
   const read = (role: typeof roles[number], id = student) => {
-    const token = jwt.sign({ sub: String(role === "TEACHER" ? teacher : parent),
-      orgId: String(orgId), role, type: "access" }, env.JWT_SECRET, { expiresIn: "10m" });
+    const token = sessions.token({ sub: String(role === "TEACHER" ? teacher : parent),
+      orgId: String(orgId), role, type: "access" });
     return api.get(role === "TEACHER" ? `/api/teacher-workspace/students/${id}`
       : `/api/parent-portal/workspace/children/${id}/profile`).set("Authorization", `Bearer ${token}`);
   };
@@ -66,9 +68,11 @@ describe("teacher and parent course activity through scoped APIs", () => {
       if (index === 0) await prisma.courseLessonProgress.create({ data: { orgId, courseId: course,
         lessonId: lesson.id, studentId: student, learnerUserId: former, progressPercent: 100 } });
     }
+    await sessions.start(teacher, parent);
   }, 20000);
 
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: organizations } };
     await prisma.courseLessonProgress.deleteMany({ where });
     await prisma.courseLesson.deleteMany({ where });

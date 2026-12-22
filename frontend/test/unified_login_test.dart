@@ -12,8 +12,10 @@ import 'package:mif_app/src/platform_console.dart';
 
 void main() {
   for (final role in ['SUPER_ADMIN', 'IT_SECURITY']) {
-    for (final width in [390.0, 1280.0]) {
-      testWidgets('one login routes $role at $width and expiry returns to it', (
+    for (final (width, withCode) in [
+      (390.0, false), (390.0, true), (1280.0, false), (1280.0, true),
+    ]) {
+      testWidgets('login routes $role at $width (OTP: $withCode) and handles expiry', (
         tester,
       ) async {
         tester.view.physicalSize = Size(width, 900);
@@ -28,6 +30,7 @@ void main() {
             expect(jsonDecode(req.body), {
               'login': 'user@afaq.test',
               'password': 'password-only',
+              if (withCode) 'code': '123456',
             });
             data = {
               'scope': 'platform',
@@ -48,15 +51,22 @@ void main() {
           MifApiClient(client: client, browserAuth: false),
           companyApiFactory: () => PlatformApi(client: client),
         );
-        await tester.pumpWidget(
-          MifApp(state: state, layout: AppLayout.mobile),
-        );
+        await tester.pumpWidget(MifApp(state: state, layout: AppLayout.mobile));
         tester
             .state<NavigatorState>(find.byType(Navigator).first)
             .pushNamed('/platform');
         await tester.pumpAndSettle();
         expect(find.byType(LoginScreen), findsOneWidget);
         expect(find.text('Authenticator code'), findsNothing);
+        if (withCode) {
+          await tester.ensureVisible(find.text('Platform staff sign-in'));
+          await tester.tap(find.text('Platform staff sign-in'));
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.widgetWithText(TextFormField, 'Authenticator code'),
+            '123456',
+          );
+        }
         await tester.enterText(
           find.byKey(const ValueKey('login-identifier')),
           'user@afaq.test',

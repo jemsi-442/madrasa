@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 import 'admin_forms.dart' show shortDate;
 import 'dashboard_components.dart';
 import 'foundation_ui.dart';
+import 'section_heading_band.dart';
 
 /// A read-only view of learner-reported activity, not assessed achievement.
 class StudentCourseProgress extends StatelessWidget {
-  const StudentCourseProgress({super.key, required this.data});
+  const StudentCourseProgress({
+    super.key,
+    required this.data,
+    this.borderedHeading = false,
+  });
   final Map<String, dynamic> data;
+  final bool borderedHeading;
 
   @override
   Widget build(BuildContext context) {
@@ -17,15 +23,19 @@ class StudentCourseProgress extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Course activity',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: ink,
+          if (borderedHeading)
+            const SectionHeadingBand('Course activity')
+          else ...[
+            const Text(
+              'Course activity',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: ink,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
           if (data['linked'] == true) ...[
             const Text(
               'All time | Current learner account',

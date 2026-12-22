@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 import 'admin_forms.dart';
 import 'api_client.dart';
 import 'dashboard_components.dart';
+import 'course_section_heading.dart';
 import 'foundation_ui.dart';
 import 'learning_page.dart';
 import 'lesson_media_viewer.dart';
 import 'lesson_contents.dart';
 import 'learning_library_ui.dart';
+import 'section_heading_band.dart';
 import 'teacher_ui.dart';
 
 class _ExitMediaFocusIntent extends Intent {
@@ -27,9 +29,10 @@ class LearnerLessonReader extends StatefulWidget {
     this.embedded = false,
     this.onBack,
     this.openVideoOnLoad = false,
+    this.backLabel = 'Back to course',
     this.courseInfo = const {},
   });
-  final String id, apiBaseUrl;
+  final String id, apiBaseUrl, backLabel;
   final PageLoader load;
   final PageSubmitter submit;
   final LessonMediaBuilder? surfaceBuilder;
@@ -58,9 +61,6 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
   final contentsScroll = ScrollController();
   bool saving = false, focusView = false;
   Map<String, dynamic>? savedProgress, selectedAsset;
-  final separateAssets = <String, Map<String, dynamic>>{};
-  final resourceAnchors = <String, GlobalKey>{};
-  final resourceFocusNodes = <String, FocusNode>{};
   String? error;
   String resourceFilter = 'ALL';
   String? autoOpenedLesson;
@@ -82,9 +82,6 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
     notesFocus.dispose();
     resourcesFocus.dispose();
     aboutFocus.dispose();
-    for (final focus in resourceFocusNodes.values) {
-      focus.dispose();
-    }
     contentsScroll.dispose();
     super.dispose();
   }
@@ -124,8 +121,7 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
       asset['sourceReady'] == true;
 
   bool resourceOpen(Map<String, dynamic> asset) =>
-      selectedAsset?['id'] == asset['id'] ||
-      separateAssets[asset['assetType']]?['id'] == asset['id'];
+      selectedAsset?['id'] == asset['id'];
 
   bool lessonAvailable(Map<String, dynamic> lesson) =>
       ['OPEN', 'PREVIEW'].contains(lesson['accessState']);
@@ -138,7 +134,6 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
     setState(() {
       lessonId = id;
       selectedAsset = null;
-      separateAssets.clear();
       savedProgress = null;
       error = null;
       focusView = false;
@@ -168,23 +163,9 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
 
   void play(Map<String, dynamic> asset) {
     if (saving || !canOpen(asset)) return;
-    final kind = recordText(asset['assetType']);
-    if (widget.embedded && ['AUDIO', 'TEXT', 'IMAGE', 'PDF'].contains(kind)) {
-      setState(() {
-        focusView = false;
-        separateAssets[kind] = asset;
-      });
-      reveal(
-        resourceAnchors.putIfAbsent(kind, () => GlobalKey()),
-        resourceFocusNodes.putIfAbsent(
-          kind,
-          () => FocusNode(debugLabel: '$kind resource panel'),
-        ),
-      );
-      return;
-    }
     setState(() {
       selectedAsset = asset;
+      workspaceTab = 'Lessons';
     });
     reveal(mediaAnchor, mediaFocus);
   }
@@ -199,192 +180,38 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
     setState(() {
       focusView = false;
       selectedAsset = null;
+      if (widget.embedded) workspaceTab = 'Resources';
     });
-    reveal(notesAnchor, notesFocus);
+    if (widget.embedded) {
+      reveal(resourcesAnchor, resourcesFocus);
+    } else {
+      reveal(notesAnchor, notesFocus);
+    }
   }
-
-  Widget separateMedia(List<Map<String, dynamic>> assets) => LayoutBuilder(
-    builder: (context, box) {
-      final wide =
-          box.maxWidth >= 1100 &&
-          MediaQuery.textScalerOf(context).scale(16) <= 24;
-      final kinds = ['AUDIO', 'TEXT', 'IMAGE', 'PDF']
-          .where((kind) => assets.any((asset) => asset['assetType'] == kind))
-          .toList();
-      String resourceCount(String kind) {
-        final count = assets
-            .where((asset) => asset['assetType'] == kind)
-            .length;
-        return '$count ${count == 1 ? 'resource' : 'resources'}';
-      }
-
-      return Wrap(
-        spacing: 20,
-        runSpacing: 20,
-        children: [
-          for (final kind in kinds)
-            SizedBox(
-              width: wide && !(kinds.length.isOdd && kind == kinds.last)
-                  ? (box.maxWidth - 20) / 2
-                  : box.maxWidth,
-              child: Focus(
-                focusNode: resourceFocusNodes.putIfAbsent(
-                  kind,
-                  () => FocusNode(debugLabel: '$kind resource panel'),
-                ),
-                child: SurfacePanel(
-                  key: resourceAnchors.putIfAbsent(kind, () => GlobalKey()),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: resourceAccent(
-                                kind,
-                              ).withValues(alpha: .10),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(
-                              lessonResourceIcon(kind),
-                              color: resourceAccent(kind),
-                              size: 28,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              switch (kind) {
-                                'AUDIO' => 'Audio lesson',
-                                'TEXT' => 'Text resources',
-                                'IMAGE' => 'Images',
-                                _ => 'PDF resources',
-                              },
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                                color: ink,
-                              ),
-                            ),
-                          ),
-                          if (separateAssets.containsKey(kind))
-                            IconButton(
-                              key: ValueKey('close-separate-$kind'),
-                              tooltip: switch (kind) {
-                                'AUDIO' => 'Close audio',
-                                'TEXT' => 'Close text',
-                                'IMAGE' => 'Close image',
-                                _ => 'Close PDF',
-                              },
-                              onPressed: () =>
-                                  setState(() => separateAssets.remove(kind)),
-                              icon: const Icon(Icons.close),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        resourceCount(kind),
-                        key: ValueKey('resource-count-$kind'),
-                        style: const TextStyle(color: muted, fontSize: 14),
-                      ),
-                      const SizedBox(height: 16),
-                      for (final asset in assets.where(
-                        (asset) => asset['assetType'] == kind,
-                      ))
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: OutlinedButton.icon(
-                            key: ValueKey(
-                              'open-separate-resource-${asset['id']}',
-                            ),
-                            onPressed: saving || !canOpen(asset)
-                                ? null
-                                : () => play(asset),
-                            style: OutlinedButton.styleFrom(
-                              alignment: Alignment.centerLeft,
-                              minimumSize: const Size(0, 48),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 14,
-                              ),
-                              backgroundColor: resourceOpen(asset)
-                                  ? resourceAccent(kind).withValues(alpha: .08)
-                                  : null,
-                            ),
-                            icon: Icon(
-                              !canOpen(asset)
-                                  ? Icons.lock_outline
-                                  : resourceOpen(asset)
-                                  ? Icons.visibility_outlined
-                                  : kind == 'AUDIO'
-                                  ? Icons.play_circle_outline
-                                  : Icons.open_in_new,
-                            ),
-                            label: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    recordText(asset['title'], 'Resource'),
-                                  ),
-                                ),
-                                if (resourceOpen(asset)) ...[
-                                  const SizedBox(width: 12),
-                                  Text(
-                                    'Open',
-                                    key: ValueKey(
-                                      'resource-open-${asset['id']}',
-                                    ),
-                                    style: TextStyle(
-                                      color: resourceAccent(kind),
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      if (separateAssets[kind] case final asset?)
-                        LessonMediaViewer(
-                          key: ValueKey('separate-media-${asset['id']}'),
-                          onClose: () {
-                            setState(() => separateAssets.remove(kind));
-                            reveal(resourcesAnchor, resourcesFocus);
-                          },
-                          assetId: recordText(asset['id']),
-                          title: recordText(asset['title']),
-                          load: widget.load,
-                          apiBaseUrl: widget.apiBaseUrl,
-                          surfaceBuilder: widget.surfaceBuilder,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      );
-    },
-  );
 
   Widget resources(List<Map<String, dynamic>> assets) => SurfacePanel(
     padding: const EdgeInsets.all(18),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PanelHeading(
-          'Lesson resources',
-          subtitle:
+        if (widget.embedded) ...[
+          CourseSectionHeading(
+            'Lesson resources',
+            icon: Icons.collections_bookmark_outlined,
+            action: TeacherTag(
               '${assets.length} ${assets.length == 1 ? 'resource' : 'resources'}',
-        ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ] else
+          SectionHeadingBand(
+            'Lesson resources',
+            subtitle:
+                '${assets.length} ${assets.length == 1 ? 'resource' : 'resources'}',
+          ),
         if (assets.isEmpty)
           const EmptyRecords('No resources attached to this lesson.'),
-        if (assets.length == 1) const SizedBox(height: 18),
         if (assets.length > 1) ...[
-          const SizedBox(height: 16),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -421,13 +248,10 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
         ],
         LayoutBuilder(
           builder: (context, box) {
-            final columns = box.maxWidth >= 1180
-                ? 5
-                : box.maxWidth >= 960
-                ? 4
-                : box.maxWidth >= 760
+            final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            final columns = box.maxWidth >= 1050 * scale
                 ? 3
-                : box.maxWidth >= 500
+                : box.maxWidth >= 600 * scale
                 ? 2
                 : 1;
             final width = (box.maxWidth - (columns - 1) * 16) / columns;
@@ -440,115 +264,7 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
                       resourceFilter == 'ALL' ||
                       a['assetType'] == resourceFilter,
                 ))
-                  SizedBox(
-                    width: width,
-                    child: DecoratedBox(
-                      key: ValueKey('resource-${asset['id']}'),
-                      decoration: BoxDecoration(
-                        color: resourceOpen(asset)
-                            ? gold.withValues(alpha: .09)
-                            : paper,
-                        border: Border.all(
-                          color: resourceOpen(asset) ? gold : line,
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Container(
-                              height: widget.embedded ? 76 : 132,
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: resourceAccent(
-                                  recordText(asset['assetType']),
-                                ).withValues(alpha: .1),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    lessonResourceIcon(
-                                      recordText(asset['assetType']),
-                                    ),
-                                    color: resourceAccent(
-                                      recordText(asset['assetType']),
-                                    ),
-                                    size: widget.embedded ? 36 : 56,
-                                  ),
-                                  const Spacer(),
-                                  if (resourceOpen(asset))
-                                    const Icon(
-                                      Icons.check_circle,
-                                      color: forest,
-                                      size: 22,
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              recordText(asset['title'], 'Lesson resource'),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: ink,
-                                fontSize: 15,
-                                height: 1.35,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              resourceOpen(asset)
-                                  ? 'Selected resource'
-                                  : recordText(asset['assetType']),
-                              style: const TextStyle(
-                                color: muted,
-                                fontSize: 12,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            FilledButton.tonalIcon(
-                              key: ValueKey('open-resource-${asset['id']}'),
-                              onPressed: !saving && canOpen(asset)
-                                  ? () => play(asset)
-                                  : null,
-                              icon: Icon(
-                                resourceOpen(asset)
-                                    ? Icons.check_circle_outline
-                                    : Icons.arrow_forward,
-                                size: AfaqDesign.iconSmall,
-                              ),
-                              label: Text(
-                                ![
-                                      'OPEN',
-                                      'PREVIEW',
-                                    ].contains(asset['accessState'])
-                                    ? 'Access required'
-                                    : asset['sourceReady'] != true
-                                    ? 'Not connected'
-                                    : resourceOpen(asset)
-                                    ? 'Viewing now'
-                                    : [
-                                        'VIDEO',
-                                        'AUDIO',
-                                      ].contains(asset['assetType'])
-                                    ? (asset['assetType'] == 'AUDIO'
-                                          ? 'Listen to audio'
-                                          : 'Watch video')
-                                    : asset['assetType'] == 'PDF'
-                                    ? 'Open PDF'
-                                    : asset['assetType'] == 'TEXT'
-                                    ? 'Read text'
-                                    : 'View resource',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                  SizedBox(width: width, child: _resourceTile(asset)),
               ],
             );
           },
@@ -556,6 +272,88 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
       ],
     ),
   );
+
+  String resourceAction(String kind) => switch (kind) {
+    'VIDEO' || 'EMBED' => 'Watch video',
+    'AUDIO' => 'Listen to audio',
+    'PDF' => 'Open PDF',
+    'IMAGE' => 'View image',
+    'TEXT' => 'Read text',
+    _ => 'Open resource',
+  };
+
+  Widget _resourceTile(Map<String, dynamic> asset) {
+    final kind = recordText(asset['assetType']);
+    final allowed = canOpen(asset);
+    final active = resourceOpen(asset);
+    final accent = allowed ? resourceAccent(kind) : muted;
+    final label = !['OPEN', 'PREVIEW'].contains(asset['accessState'])
+        ? 'Access required'
+        : !allowed
+        ? 'Not connected'
+        : active
+        ? 'Viewing now'
+        : resourceAction(kind);
+    return Semantics(
+      key: ValueKey('resource-${asset['id']}'),
+      selected: active,
+      child: FilledButton.tonal(
+        key: ValueKey('open-resource-${asset['id']}'),
+        onPressed: saving || !allowed ? null : () => play(asset),
+        style: FilledButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.all(14),
+          backgroundColor: accent.withValues(alpha: active ? .13 : .05),
+          disabledBackgroundColor: paper,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: active ? accent : line),
+          ),
+        ),
+        child: Row(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: .1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(9),
+                child: Icon(lessonResourceIcon(kind), color: accent),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    recordText(asset['title'], 'Lesson resource'),
+                    style: const TextStyle(
+                      color: ink,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(label, style: TextStyle(color: accent)),
+                ],
+              ),
+            ),
+            Icon(
+              !allowed
+                  ? Icons.lock_outline
+                  : active
+                  ? Icons.visibility_outlined
+                  : Icons.arrow_forward,
+              color: accent,
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Color resourceAccent(String kind) => switch (kind) {
     'PDF' => const Color(0xFFB73435),
@@ -572,20 +370,28 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.embedded) ...[
+            const CourseSectionHeading(
+              'Lesson notes',
+              icon: Icons.notes_rounded,
+            ),
+            const SizedBox(height: 10),
+          ],
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             spacing: 16,
             runSpacing: 12,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Text(
-                'Lesson notes',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                  color: ink,
+              if (!widget.embedded)
+                const Text(
+                  'Lesson notes',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: ink,
+                  ),
                 ),
-              ),
               Container(
                 key: const ValueKey('lesson-reading-controls'),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -825,15 +631,10 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
   Widget lessonHeading(Map<String, dynamic> lesson, int index) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text(
+      CourseSectionHeading(
         '${index < 0 ? '' : 'Lesson ${index + 1}: '}${recordText(lesson['title'])}',
         key: const ValueKey('workspace-lesson-title'),
-        style: const TextStyle(
-          color: ink,
-          fontSize: 24,
-          height: 1.25,
-          fontWeight: FontWeight.w700,
-        ),
+        icon: Icons.auto_stories_outlined,
       ),
       if (recordText(lesson['summary'], '').trim().isNotEmpty) ...[
         const SizedBox(height: 8),
@@ -917,11 +718,18 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
               shape: const Border(),
               collapsedShape: const Border(),
               key: ValueKey('mobile-contents-$lessonId'),
-              leading: const Icon(Icons.format_list_bulleted, color: gold),
-              title: const Text(
-                'Course contents',
-                style: TextStyle(color: ink, fontWeight: FontWeight.w700),
-              ),
+              leading: widget.embedded
+                  ? null
+                  : const Icon(Icons.format_list_bulleted, color: gold),
+              title: widget.embedded
+                  ? const CourseSectionHeading(
+                      'Course contents',
+                      icon: Icons.format_list_bulleted,
+                    )
+                  : const Text(
+                      'Course contents',
+                      style: TextStyle(color: ink, fontWeight: FontWeight.w700),
+                    ),
               subtitle: Text('${widget.outline.length} lessons'),
               children: [
                 ConstrainedBox(
@@ -938,16 +746,21 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 18, 16, 0),
-                  child: Text(
-                    'Course contents',
-                    style: TextStyle(
-                      color: ink,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 18,
-                    ),
-                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+                  child: widget.embedded
+                      ? const CourseSectionHeading(
+                          'Course contents',
+                          icon: Icons.format_list_bulleted,
+                        )
+                      : const Text(
+                          'Course contents',
+                          style: TextStyle(
+                            color: ink,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 18,
+                          ),
+                        ),
                 ),
                 ConstrainedBox(
                   constraints: BoxConstraints(
@@ -1027,10 +840,22 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const PanelHeading(
-            'Continue your course',
-            subtitle: 'Moving between lessons does not mark them complete.',
-          ),
+          if (widget.embedded) ...[
+            const CourseSectionHeading(
+              'Continue your course',
+              icon: Icons.route_outlined,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Moving between lessons does not mark them complete.',
+              style: TextStyle(color: muted),
+            ),
+            const SizedBox(height: 16),
+          ] else
+            const PanelHeading(
+              'Continue your course',
+              subtitle: 'Moving between lessons does not mark them complete.',
+            ),
           LayoutBuilder(
             builder: (context, box) {
               final before = adjacentLesson(previous, next: false);
@@ -1109,7 +934,7 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
               ? 'Back to lesson'
               : widget.embedded
               ? 'My courses'
-              : 'Back to course',
+              : widget.backLabel,
           onBack: saving
               ? null
               : focusView
@@ -1131,20 +956,14 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
                   (item) => recordText(item['id']) == lessonId,
                 );
                 final assets = recordList(lesson['assets']);
-                final available = assets
-                    .where(
-                      (asset) =>
-                          canOpen(asset) &&
-                          (!widget.embedded ||
-                              ['VIDEO', 'EMBED'].contains(asset['assetType'])),
-                    )
-                    .toList();
+                final available = assets.where(canOpen).toList();
                 final playback = available
                     .where(
                       (asset) =>
                           ['VIDEO', 'EMBED'].contains(asset['assetType']),
                     )
                     .firstOrNull;
+                final firstResource = playback ?? available.firstOrNull;
                 // Load the authorised video surface, without autoplay or progress writes.
                 if (widget.openVideoOnLoad && autoOpenedLesson != lessonId) {
                   autoOpenedLesson = lessonId;
@@ -1158,15 +977,19 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
                   key: mediaAnchor,
                   focusNode: mediaFocus,
                   child: selectedAsset == null
-                      ? playback == null
+                      ? firstResource == null
                             ? const SizedBox.shrink()
                             : Align(
                                 alignment: Alignment.centerLeft,
                                 child: OutlinedButton.icon(
-                                  key: const ValueKey('load-lesson-player'),
+                                  key: ValueKey(
+                                    playback != null
+                                        ? 'load-lesson-player'
+                                        : 'open-primary-resource',
+                                  ),
                                   onPressed: saving
                                       ? null
-                                      : () => play(playback),
+                                      : () => play(firstResource),
                                   style: OutlinedButton.styleFrom(
                                     backgroundColor: ink,
                                     foregroundColor: Colors.white,
@@ -1180,12 +1003,14 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  icon: const Icon(
-                                    Icons.play_circle_outline,
+                                  icon: Icon(
+                                    lessonResourceIcon(
+                                      recordText(firstResource['assetType']),
+                                    ),
                                     size: 28,
                                   ),
                                   label: Text(
-                                    'Watch video: ${recordText(playback['title'], 'Lesson video')}',
+                                    '${resourceAction(recordText(firstResource['assetType']))}: ${recordText(firstResource['title'], 'Lesson resource')}',
                                   ),
                                 ),
                               )
@@ -1204,6 +1029,9 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
                           apiBaseUrl: widget.apiBaseUrl,
                           surfaceBuilder: widget.surfaceBuilder,
                           onClose: returnToNotes,
+                          closeLabel: widget.embedded
+                              ? 'Back to resources'
+                              : 'Back to lesson text',
                           focusView: focusView,
                           onToggleFocus: saving ? null : toggleFocus,
                           position: selectedIndex < 0
@@ -1372,7 +1200,7 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
                             final notes = Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (selectedAsset != null) ...[
+                                if (firstResource != null) ...[
                                   stage,
                                   const SizedBox(height: 20),
                                 ],
@@ -1398,7 +1226,7 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
                                 OutlinedButton.icon(
                                   onPressed: saving ? null : goBack,
                                   icon: const Icon(Icons.arrow_back),
-                                  label: const Text('Back to course'),
+                                  label: Text(widget.backLabel),
                                 ),
                                 if (widget.outline.isNotEmpty) ...[
                                   const SizedBox(height: 20),
@@ -1430,40 +1258,31 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
                               ],
                             );
                           }
-                          if (box.maxWidth >= 980 &&
-                              widget.outline.isNotEmpty) {
+                          final lessonWorkspace = Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              lessonHeading(lesson, lessonIndex),
+                              stage,
+                              const SizedBox(height: 16),
+                              Focus(
+                                key: resourcesAnchor,
+                                focusNode: resourcesFocus,
+                                child: resources(assets),
+                              ),
+                              const SizedBox(height: 16),
+                              completion(progress),
+                            ],
+                          );
+                          if (widget.outline.isEmpty) return lessonWorkspace;
+                          if (box.maxWidth >= 980) {
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      stage,
-                                      const SizedBox(height: 20),
-                                      if (widget.embedded)
-                                        lessonHeading(lesson, lessonIndex),
-                                      if (!widget.embedded) reading(lesson),
-                                      if (!widget.embedded)
-                                        const SizedBox(height: 20),
-                                      completion(progress),
-                                    ],
-                                  ),
-                                ),
+                                Expanded(child: lessonWorkspace),
                                 const SizedBox(width: 24),
                                 SizedBox(
                                   width: 350,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      if (widget.outline.isNotEmpty) ...[
-                                        contents(progress, compact: false),
-                                        const SizedBox(height: 18),
-                                      ],
-                                    ],
-                                  ),
+                                  child: contents(progress, compact: false),
                                 ),
                               ],
                             );
@@ -1471,37 +1290,14 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              stage,
-                              const SizedBox(height: 20),
-                              if (widget.embedded) ...[
-                                lessonHeading(lesson, lessonIndex),
-                                completion(progress),
-                                const SizedBox(height: 20),
-                              ],
-                              if (widget.outline.isNotEmpty) ...[
-                                contents(progress, compact: true),
-                                const SizedBox(height: 18),
-                              ],
-                              if (!widget.embedded) ...[
-                                reading(lesson),
-                                const SizedBox(height: 20),
-                                completion(progress),
-                              ],
+                              lessonWorkspace,
+                              const SizedBox(height: 18),
+                              contents(progress, compact: true),
                             ],
                           );
                         },
                       ),
                     if (!focusView && widget.embedded) ...[
-                      if (widget.embedded) ...[
-                        const SizedBox(height: 24),
-                        separateMedia(assets),
-                      ],
-                      const SizedBox(height: 24),
-                      Focus(
-                        key: resourcesAnchor,
-                        focusNode: resourcesFocus,
-                        child: resources(assets),
-                      ),
                       if (widget.embedded) ...[
                         const SizedBox(height: 24),
                         reading(lesson),
@@ -1513,7 +1309,10 @@ class _LearnerLessonReaderState extends State<LearnerLessonReader> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                const PanelHeading('About this course'),
+                                const CourseSectionHeading(
+                                  'About this course',
+                                  icon: Icons.info_outline,
+                                ),
                                 const SizedBox(height: 12),
                                 Text(
                                   recordText(

@@ -13,13 +13,7 @@ import { readPublishedReports, readPublishedReport, type LearningReport } from "
 import { reportPdf } from "../student-reports/report-pdf";
 import { loadLearnerStudent, listLearnerAnnouncements } from "./learner.service";
 import { attendanceSummary, readQuran } from "./learner-records";
-import { env } from "../../config/env";
-import { QuranContentClient } from "../teacher-workspace/quran-content";
-
-const quranContent = new QuranContentClient({
-  enabled: env.QF_ENABLED, environment: env.QF_ENV,
-  clientId: env.QF_CLIENT_ID, clientSecret: env.QF_CLIENT_SECRET,
-});
+import { quranContent } from "../teacher-workspace/quran-reader-client";
 
 const emptyQuery = z.object({}).strict();
 const monthQuery = z.object({ month: z.string().regex(/^(20\d{2}|2100)-(0[1-9]|1[0-2])$/).optional() }).strict();

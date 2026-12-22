@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/shared/db/prisma";
-import { env } from "../src/config/env";
 import { api } from "./helpers/api-client";
 import type { LearningReport } from "../src/modules/student-reports/student-reports.service";
+
+const sessions = schoolFixtureSessions();
 
 describe("learner self-service workspace", () => {
   let orgId: bigint, otherOrg: bigint, branchId: bigint, teacher: bigint, learner: bigint, independent: bigint;
   let student: bigint, peer: bigint, classId: bigint, releaseId: bigint, reportId: bigint, peerRelease: bigint;
   let assessmentId: bigint, assessmentRelease: bigint;
-  const token = (user = learner, role = "LEARNER", org = orgId) => jwt.sign({ sub: String(user), orgId: String(org), role, type: "access" }, env.JWT_SECRET, { expiresIn: "10m" });
+  const token = (user = learner, role = "LEARNER", org = orgId) => sessions.token({ sub: String(user), orgId: String(org), role, type: "access" });
   const get = (path: string, user = learner) => api.get(`/api/learner/workspace/${path}`).set("Authorization", `Bearer ${token(user)}`);
   beforeAll(async () => {
     orgId = (await prisma.organization.create({ data: { name: "Learner Test School", code: randomUUID() } })).id;
@@ -61,8 +62,10 @@ describe("learner self-service workspace", () => {
       if (studentId === student) { reportId = report.id; releaseId = release.id; } else peerRelease = release.id;
     }
     await prisma.reportAssessmentSource.create({ data: { orgId, reportReleaseId: releaseId, assessmentReleaseId: assessmentRelease } });
+    await sessions.start(teacher, learner, independent);
   });
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: [orgId, otherOrg].filter(Boolean) } };
     await prisma.reportAssessmentSource.deleteMany({ where }); await prisma.reportRelease.deleteMany({ where });
     await prisma.studentReport.deleteMany({ where }); await prisma.reportingPeriod.deleteMany({ where });

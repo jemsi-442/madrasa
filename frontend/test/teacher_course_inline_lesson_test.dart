@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mif_app/src/section_heading_band.dart';
 import 'package:mif_app/src/teacher_course_card.dart';
 import 'package:mif_app/src/lesson_media_viewer.dart';
 import 'package:mif_app/src/teacher_course_inline_lesson.dart';
@@ -98,7 +99,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        SelectionContainer.maybeOf(tester.element(find.text('Course lesson'))),
+        SelectionContainer.maybeOf(
+          tester.element(
+            find.widgetWithText(SectionHeadingBand, 'Course lesson'),
+          ),
+        ),
         isNull,
       );
       expect(

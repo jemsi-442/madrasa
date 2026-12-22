@@ -8,6 +8,7 @@ import 'workspace_form_dialog.dart';
 import 'curriculum_delivery_history_dialog.dart';
 import 'teacher_curriculum_library.dart';
 import 'curriculum_detail_components.dart';
+import 'section_heading_band.dart';
 
 class SchoolCurriculumPage extends StatefulWidget {
   const SchoolCurriculumPage({
@@ -537,6 +538,7 @@ class _SchoolCurriculumPageState extends State<SchoolCurriculumPage> {
         padding: widget.embedded ? EdgeInsets.zero : const EdgeInsets.all(24),
         children: [
           if (!widget.isAdmin) ...[
+            const WorkspacePageTitle('Curriculum'),
             Container(
               padding: const EdgeInsets.all(20),
               decoration: AfaqDesign.panelDecoration().copyWith(
@@ -550,30 +552,7 @@ class _SchoolCurriculumPageState extends State<SchoolCurriculumPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFD7E8FF),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Icon(
-                          Icons.groups_outlined,
-                          color: AfaqDesign.blue,
-                          size: 30,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'Choose your teaching class',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
+                  const SectionHeadingBand('Choose your teaching class'),
                   DropdownButtonFormField<String>(
                     key: ValueKey('curriculum-class-$classId'),
                     initialValue: classId ?? '',

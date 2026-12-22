@@ -140,7 +140,7 @@ class PlatformApi {
       final message = switch (response.statusCode) {
         401 =>
           path == '/login'
-              ? 'Check your password and authenticator code.'
+              ? 'Check your sign-in details. Enter an authenticator code if required.'
               : 'Session expired. Sign in again.',
         403 => 'This action is not permitted for your platform account.',
         409 =>
@@ -161,7 +161,7 @@ class PlatformApi {
     final version = sessionVersion;
     final data = await call(
       '/login',
-      body: {'email': email.trim(), 'password': password, 'code': code},
+      body: {'email': email.trim(), 'password': password, if (code.isNotEmpty) 'code': code},
     );
     if (version != sessionVersion) {
       throw const ApiException('Session changed. Sign in again.', 409);
@@ -815,7 +815,7 @@ class _PlatformConsoleState extends State<PlatformConsole> {
           content: const Text(
             'This ends all platform sessions for your company account, including this one. '
             'Other company accounts and school accounts are not affected. '
-            'You will need your password and authenticator code to sign in again.',
+            'You will need to sign in again on each device.',
           ),
           actions: [
             TextButton(
@@ -1322,9 +1322,10 @@ class _PlatformConsoleState extends State<PlatformConsole> {
                                     ],
                                     decoration: const InputDecoration(
                                       labelText: 'Authenticator code',
+                                      helperText: 'Required in production. Leave blank for development.',
                                     ),
                                     onFieldSubmitted: (_) => signIn(),
-                                    validator: (v) => (v?.length ?? 0) == 6
+                                    validator: (v) => (v ?? '').isEmpty || v?.length == 6
                                         ? null
                                         : 'Enter the six-digit code.',
                                   ),

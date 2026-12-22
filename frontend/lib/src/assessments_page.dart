@@ -4,6 +4,7 @@ import 'api_client.dart';
 import 'dashboard_components.dart';
 import 'foundation_ui.dart';
 import 'learning_record_links.dart';
+import 'section_heading_band.dart';
 import 'teacher_ui.dart';
 
 const assessmentStates = {
@@ -318,18 +319,21 @@ class _AssessmentsPageState extends State<AssessmentsPage> {
                     : 'Record scores and parent-facing feedback. Blank means not assessed, never zero. Save your draft, then submit the complete roster for administrator review.',
               ),
               const SizedBox(height: 18),
+              if (!widget.admin)
+                SectionHeadingBand(
+                  'Class and status',
+                  action: FilledButton.icon(
+                    onPressed: opening || !canCreate
+                        ? null
+                        : () => create(options),
+                    icon: const Icon(Icons.add),
+                    label: const Text('New assessment'),
+                  ),
+                ),
               Wrap(
                 spacing: 12,
                 runSpacing: 12,
                 children: [
-                  if (!widget.admin)
-                    FilledButton.icon(
-                      onPressed: opening || !canCreate
-                          ? null
-                          : () => create(options),
-                      icon: const Icon(Icons.add),
-                      label: const Text('New assessment'),
-                    ),
                   SizedBox(
                     width: 220,
                     child: DropdownButtonFormField<String>(
@@ -398,13 +402,18 @@ class _AssessmentsPageState extends State<AssessmentsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    PanelHeading(
-                      widget.admin
-                          ? 'Assessment review queue'
-                          : 'My assessments',
-                      subtitle:
-                          'Open an assessment to view its full roster and review status.',
-                    ),
+                    if (widget.admin)
+                      const PanelHeading(
+                        'Assessment review queue',
+                        subtitle:
+                            'Open an assessment to view its full roster and review status.',
+                      )
+                    else
+                      const SectionHeadingBand(
+                        'My assessments',
+                        subtitle:
+                            'Open an assessment to view its full roster and review status.',
+                      ),
                     if (rows.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(
@@ -467,51 +476,119 @@ class _AssessmentsPageState extends State<AssessmentsPage> {
                         ),
                       )
                     else
-                      RecordTable(
-                        minWidth: 820,
-                        columns: const [
-                          'Assessment',
-                          'Class / subject',
-                          'Date',
-                          'Learners',
-                          'Status',
-                          '',
-                        ],
-                        rows: [
-                          for (final row in rows)
-                            DataRow(
-                              cells: [
-                                DataCell(Text(recordText(row['title']))),
-                                DataCell(
-                                  Text(
-                                    '${recordMap(row['class'])['name']} / ${recordMap(row['subject'])['name']}',
+                      LayoutBuilder(
+                        builder: (context, bounds) {
+                          final scale =
+                              MediaQuery.textScalerOf(context).scale(16) / 16;
+                          String group(Map<String, dynamic> row) =>
+                              '${recordText(recordMap(row['class'])['name'])} / ${recordText(recordMap(row['subject'])['name'])}';
+                          Widget badge(Map<String, dynamic> row) => TeacherTag(
+                            assessmentStates[row['status']] ?? 'Unknown',
+                            color: row['status'] == 'PUBLISHED' ? forest : gold,
+                          );
+                          Widget openButton(Map<String, dynamic> row) =>
+                              OutlinedButton(
+                                onPressed: opening
+                                    ? null
+                                    : () => open('${row['id']}'),
+                                child: const Text('Open'),
+                              );
+                          if (!widget.admin && bounds.maxWidth / scale < 820) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final row in rows)
+                                  Container(
+                                    key: ValueKey(
+                                      'assessment-card-${row['id']}',
+                                    ),
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xfff8fafd),
+                                      border: Border.all(color: line),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          recordText(row['title']),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium
+                                              ?.copyWith(
+                                                color: ink,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(group(row)),
+                                        const SizedBox(height: 12),
+                                        Wrap(
+                                          spacing: 16,
+                                          runSpacing: 6,
+                                          children: [
+                                            Text(shortDate(row['assessedOn'])),
+                                            Text(
+                                              "Learners: ${recordText(recordMap(row['_count'])['results'], '-')}",
+                                            ),
+                                          ],
+                                        ),
+                                        const Divider(height: 24),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: OverflowBar(
+                                            alignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            overflowAlignment:
+                                                OverflowBarAlignment.start,
+                                            spacing: 8,
+                                            overflowSpacing: 8,
+                                            children: [
+                                              badge(row),
+                                              openButton(row),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                DataCell(Text(shortDate(row['assessedOn']))),
-                                DataCell(
-                                  Text(
-                                    '${recordMap(row['_count'])['results']}',
-                                  ),
-                                ),
-                                DataCell(
-                                  TeacherTag(
-                                    assessmentStates[row['status']] ?? 'Draft',
-                                    color: row['status'] == 'PUBLISHED'
-                                        ? forest
-                                        : gold,
-                                  ),
-                                ),
-                                DataCell(
-                                  OutlinedButton(
-                                    onPressed: opening
-                                        ? null
-                                        : () => open('${row['id']}'),
-                                    child: const Text('Open'),
-                                  ),
-                                ),
                               ],
-                            ),
-                        ],
+                            );
+                          }
+                          return RecordTable(
+                            minWidth: 820,
+                            columns: const [
+                              'Assessment',
+                              'Class / subject',
+                              'Date',
+                              'Learners',
+                              'Status',
+                              '',
+                            ],
+                            rows: [
+                              for (final row in rows)
+                                DataRow(
+                                  cells: [
+                                    DataCell(Text(recordText(row['title']))),
+                                    DataCell(Text(group(row))),
+                                    DataCell(
+                                      Text(shortDate(row['assessedOn'])),
+                                    ),
+                                    DataCell(
+                                      Text(
+                                        '${recordMap(row['_count'])['results']}',
+                                      ),
+                                    ),
+                                    DataCell(badge(row)),
+                                    DataCell(openButton(row)),
+                                  ],
+                                ),
+                            ],
+                          );
+                        },
                       ),
                     const SizedBox(height: 14),
                     Wrap(
@@ -897,6 +974,8 @@ class _AssessmentEditorState extends State<AssessmentEditor> {
                         );
                         return Column(
                           children: [
+                            if (!widget.admin)
+                              const SectionHeadingBand('Scores and feedback'),
                             for (final r in results)
                               Container(
                                 margin: const EdgeInsets.only(bottom: 12),

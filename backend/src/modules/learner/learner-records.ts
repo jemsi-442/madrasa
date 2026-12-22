@@ -27,13 +27,16 @@ const sessionFields = Prisma.validator<Prisma.QuranSessionSelect>()({
   activity: true, observation: true, teacher: { select: { fullName: true } },
 });
 
-export async function readQuran(orgId: bigint, studentId: bigint, page: number) {
+export type HistoryActivity = "READING" | "MEMORIZATION" | "REVISION" | "TAJWEED";
+export async function readQuran(orgId: bigint, studentId: bigint, page: number, activity?: HistoryActivity) {
   const where = { orgId, studentId, voidedAt: null };
   const ranges = await prisma.quranSession.findMany({ where: { ...where, activity: "MEMORIZATION", observation: "INDEPENDENT" },
     select: { surahId: true, ayahFrom: true, ayahTo: true, activity: true, observation: true } });
   const keys = memorised(ranges);
   const total = await prisma.quranSession.count({ where });
-  const sessions = await prisma.quranSession.findMany({ where, orderBy: [{ learnedOn: "desc" }, { id: "desc" }],
+  const historyWhere = activity ? { ...where, activity } : where;
+  const matches = activity ? await prisma.quranSession.count({ where: historyWhere }) : total;
+  const sessions = await prisma.quranSession.findMany({ where: historyWhere, orderBy: [{ learnedOn: "desc" }, { id: "desc" }],
     skip: (page - 1) * 20, take: 20, select: sessionFields });
   const latest = await prisma.quranSession.findFirst({ where, orderBy: [{ learnedOn: "desc" }, { id: "desc" }], select: sessionFields });
   const chapters = catalog.chapters.map(c => ({ ...c, memorisedAyahs: Array.from({ length: c.ayahCount }, (_, index) => index + 1).filter(ayah => keys.has(`${c.id}:${ayah}`)).length }));
@@ -44,6 +47,6 @@ export async function readQuran(orgId: bigint, studentId: bigint, page: number) 
   });
   const totalAyahs = catalog.chapters.reduce((sum, c) => sum + c.ayahCount, 0);
   return { memorisedAyahs: keys.size, totalAyahs, percent: Math.round(keys.size * 1000 / totalAyahs) / 10,
-    chapters, juzs, latestSession: latest, sessions,
-    meta: { page, totalPages: Math.ceil(total / 20), totalItems: total, pageSize: 20 } };
+    chapters, juzs, latestSession: latest, sessions, totalSessions: total,
+    meta: { page, totalPages: Math.ceil(matches / 20), totalItems: matches, pageSize: 20 } };
 }

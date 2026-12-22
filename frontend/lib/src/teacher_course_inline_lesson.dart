@@ -4,6 +4,7 @@ import 'dashboard_components.dart';
 import 'teacher_lesson_reading.dart';
 import 'teacher_lesson_resources.dart';
 import 'teacher_lesson_access.dart';
+import 'section_heading_band.dart';
 
 /// Browse and open authorized lessons without leaving the course catalogue.
 class TeacherCourseInlineLesson extends StatefulWidget {
@@ -75,22 +76,14 @@ class _TeacherCourseInlineLessonState extends State<TeacherCourseInlineLesson> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Course lesson',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Close lesson',
-              onPressed: widget.onClose,
-              icon: const Icon(Icons.close),
-            ),
-          ],
+        SectionHeadingBand(
+          'Course lesson',
+          action: IconButton(
+            tooltip: 'Close lesson',
+            onPressed: widget.onClose,
+            icon: const Icon(Icons.close),
+          ),
         ),
-        const SizedBox(height: 12),
         PageResult(
           future: future,
           onRetry: () => setState(() {

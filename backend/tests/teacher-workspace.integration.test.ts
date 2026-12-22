@@ -1,20 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/shared/db/prisma";
-import { env } from "../src/config/env";
 import { api } from "./helpers/api-client";
 import catalog from "../src/modules/teacher-workspace/quran-catalog.json";
 import { sharesTeachingDay } from "../src/modules/teacher-workspace/timetable.service";
+
+const sessions = schoolFixtureSessions();
 
 describe("teacher workspace", () => {
   let orgId: bigint, otherOrg: bigint, admin: bigint, teacher: bigint, otherTeacher: bigint;
   let classId: bigint, secondClass: bigint, outsideClass: bigint, privateClass: bigint;
   let student: bigint, outsideStudent: bigint, privateStudent: bigint, branchStudent: bigint;
-  const token = (role = "TEACHER", id = teacher) => jwt.sign({
+  const token = (role = "TEACHER", id = teacher) => sessions.token({
     sub: String(role === "ADMIN" ? admin : id), orgId: String(orgId), role, type: "access",
-  }, env.JWT_SECRET, { expiresIn: "10m" });
+  });
   const get = (path: string, role = "TEACHER") =>
     api.get(path).set("Authorization", `Bearer ${token(role)}`);
   const post = (path: string, body: object, role = "TEACHER") =>
@@ -123,8 +124,10 @@ describe("teacher workspace", () => {
       if (index === 3) { privateClass = group.id; privateStudent = child.id; }
       if (index === 4) branchStudent = child.id;
     }
+    await sessions.start(teacher, otherTeacher, admin);
   });
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: [orgId, otherOrg].filter(Boolean) } };
     await prisma.quranSession.deleteMany({ where });
     await prisma.studentSupportNote.deleteMany({ where });

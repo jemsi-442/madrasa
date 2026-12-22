@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mif_app/src/admin_theme.dart';
 import 'package:mif_app/src/school_updates_page.dart';
+import 'package:mif_app/src/section_heading_band.dart';
 
 void main() {
   test('publication states reflect dates, not invented archive state', () {
@@ -56,7 +57,19 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(
+        find.widgetWithText(WorkspacePageTitle, 'School updates').hitTestable(),
+        findsOneWidget,
+      );
       expect(find.text('New Update'), findsNothing);
+      expect(
+        find.widgetWithText(SectionHeadingBand, 'Refresh'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(SectionHeadingBand, 'School notices'),
+        findsOneWidget,
+      );
       expect(find.text('Synthetic notice 10'), findsNothing);
       await tester.ensureVisible(find.text('Next'));
       await tester.tap(find.text('Next'));
@@ -67,6 +80,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Synthetic notice 10'), findsNothing);
       await tester.ensureVisible(find.text('Refresh'));
+      expect(find.text('Next'), findsNothing);
       await tester.tap(find.text('Refresh'));
       await tester.pumpAndSettle();
       expect(loads, 2);
@@ -106,4 +120,23 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('empty school feed does not suggest changing filters', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SchoolUpdatesPage(load: (_) async => []),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No school notices yet.'), findsOneWidget);
+    expect(find.text('No updates match these filters.'), findsNothing);
+    expect(find.text('Next'), findsNothing);
+    expect(find.text('Refresh'), findsOneWidget);
+  });
 }

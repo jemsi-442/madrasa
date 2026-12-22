@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mif_app/src/learner_progress_page.dart';
+import 'package:mif_app/src/course_section_heading.dart';
 import 'lesson_media_flow_test.dart' show host, tap;
 
 void main() {
@@ -42,6 +43,25 @@ void main() {
       );
       expect(find.text('Finished practice'), findsOneWidget);
       expect(find.text('Ongoing practice'), findsOneWidget);
+      for (final title in ['My progress', 'Recorded lesson progress']) {
+        expect(
+          find.widgetWithText(CourseSectionHeading, title),
+          findsOneWidget,
+        );
+      }
+      final cards = [
+        for (final label in ['Tracked lessons', 'Completed', 'In progress'])
+          t.getRect(find.byKey(ValueKey('summary-$label'))),
+      ];
+      if (width >= 1024) {
+        expect(cards.last.top, cards.first.top);
+        expect(cards.last.bottom, cards.first.bottom);
+        expect(cards.last.width, closeTo(cards.first.width, 1));
+      } else {
+        expect(cards.last.top, greaterThan(cards.first.bottom));
+        expect(cards.last.left, cards.first.left);
+        expect(cards.first.height, lessThan(80));
+      }
       expect(
         find.ancestor(
           of: find.text('Continue lesson'),
@@ -66,8 +86,7 @@ void main() {
         findsOneWidget,
       );
       expect(writes, isEmpty);
-      Navigator.of(t.element(find.text('Try again'))).pop();
-      await t.pumpAndSettle();
+      await tap(t, find.byTooltip('Back to my progress'));
       expect(paths.where((path) => path == '/api/learner/progress').length, 2);
       expect(find.text('Finished practice'), findsNothing);
       await t.enterText(find.byType(TextField), 'missing');
@@ -90,6 +109,59 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+  testWidgets(
+    'continue prepares only the available video and returns to progress',
+    (t) async {
+      final paths = <String>[];
+      await host(
+        t,
+        LearnerProgressPage(
+          apiBaseUrl: 'https://school.test',
+          onBrowse: () {},
+          submit: (_, _) async =>
+              throw StateError('Viewing must not write progress'),
+          load: (path) async {
+            paths.add(path);
+            if (path == '/api/learner/progress') return {'items': rows};
+            if (path == '/api/learner/lessons/12') {
+              return {
+                'lesson': {
+                  'id': '12',
+                  'title': 'Practice video',
+                  'assets': [
+                    {
+                      'id': 'locked',
+                      'assetType': 'VIDEO',
+                      'accessState': 'PAYWALL',
+                      'sourceReady': true,
+                    },
+                    {
+                      'id': 'ready',
+                      'assetType': 'VIDEO',
+                      'accessState': 'OPEN',
+                      'sourceReady': true,
+                    },
+                  ],
+                },
+              };
+            }
+            // Delivery still has the final say, independently of the lesson listing.
+            throw StateError('Delivery unavailable');
+          },
+        ),
+      );
+      await tap(t, find.text('Continue lesson'));
+      expect(paths, [
+        '/api/learner/progress',
+        '/api/learner/lessons/12',
+        '/api/learner/assets/ready/open',
+      ]);
+      expect(find.text('Needs attention'), findsOneWidget);
+      await tap(t, find.byTooltip('Back to my progress'));
+      expect(paths.last, '/api/learner/progress');
+      expect(find.text('Ongoing practice'), findsOneWidget);
+    },
+  );
   testWidgets('course counts and search reset preserve selected course', (
     t,
   ) async {

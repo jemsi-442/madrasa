@@ -7,12 +7,15 @@ import type { PlatformContext } from "./platform.service";
 
 export const PLATFORM_ISSUER = "afaq-platform";
 export const PLATFORM_AUDIENCE = "afaq-platform-console";
+// Require an explicit server environment, not the config parser's default.
+export const allowsDevelopmentPassword = () => process.env.NODE_ENV === "development";
 
 const claimsSchema = z.object({
   sub: z.string().min(1).max(30),
   sid: z.string().uuid(),
   type: z.literal("platform_access"),
   role: z.enum(["SUPER_ADMIN", "IT_SECURITY"]),
+  devPassword: z.literal(true).optional(),
   iat: z.number().int().nonnegative(),
   exp: z.number().int().positive(),
 });
@@ -44,9 +47,12 @@ export async function verifyPlatformAccess(
   }
   const session = await db.platformSession.findUnique({ where: { id: claims.sid } });
   const now = Date.now();
+  const validFactor = claims.devPassword
+    ? allowsDevelopmentPassword() && session?.mfaVerifiedAt === null
+    : session?.mfaVerifiedAt && session.mfaVerifiedAt.getTime() <= now && session.mfaVerifiedAt.getTime() >= now - 900_000;
   if (!session || session.accountId !== account.id || session.role !== account.role || session.revokedAt ||
       session.expiresAt.getTime() <= now || session.expiresAt.getTime() < claims.exp * 1000 ||
-      (session.mfaVerifiedAt ?? session.createdAt).getTime() > now || (session.mfaVerifiedAt ?? session.createdAt).getTime() < now - 900_000 ||
+      !validFactor ||
       Math.floor(session.createdAt.getTime() / 1000) !== claims.iat) {
     throw new HttpError(401, "Platform session is unavailable");
   }

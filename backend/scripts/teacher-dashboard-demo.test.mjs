@@ -40,7 +40,9 @@ test('adds synthetic dashboard data once and preserves edits on later days', asy
   const second = await ensureTeacherDashboardDemo(db, new Date('2026-10-28T08:00:00Z'));
   assert.ok(Object.values(second.created).every(count => count === 0));
   assert.deepEqual(db.rows, snapshot);
-  assert.ok(db.rows.student.every(row => row.fullName.startsWith('Demo Learner')));
+  assert.equal(db.rows.student[0].fullName, 'Zahra Juma');
+  assert.equal(new Set(db.rows.student.map(row => row.fullName)).size, 18);
+  assert.ok(db.rows.student.every(row => row.notes.includes('SYNTHETIC DEMO ONLY')));
   assert.equal(new Set(db.rows.quranSession.map(row => row.clientId)).size, 18);
 });
 

@@ -145,36 +145,49 @@ class PageResult extends StatelessWidget {
     required this.future,
     required this.onRetry,
     required this.builder,
+    this.pendingControls,
   });
   final Future<dynamic> future;
   final VoidCallback onRetry;
   final Widget Function(dynamic data) builder;
+  final Widget? pendingControls;
+
+  Widget _pending(Widget status) => pendingControls == null
+      ? status
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [pendingControls!, status],
+        );
 
   @override
   Widget build(BuildContext context) => LiveDataBuilder(
     future: future,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Padding(
-          padding: EdgeInsets.all(60),
-          child: Center(child: CircularProgressIndicator()),
+        return _pending(
+          const Padding(
+            padding: EdgeInsets.all(60),
+            child: Center(child: CircularProgressIndicator()),
+          ),
         );
       }
       if (snapshot.hasError) {
-        return SurfacePanel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.cloud_off_outlined, color: gold),
-              const SizedBox(height: 12),
-              const Text('We could not load this page. Please try again.'),
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Try again'),
-              ),
-            ],
+        return _pending(
+          SurfacePanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.cloud_off_outlined, color: gold),
+                const SizedBox(height: 12),
+                const Text('We could not load this page. Please try again.'),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Try again'),
+                ),
+              ],
+            ),
           ),
         );
       }

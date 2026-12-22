@@ -38,6 +38,7 @@ class LessonMediaViewer extends StatefulWidget {
     this.title = 'Lesson resource',
     this.teacherResource = false,
     this.onClose,
+    this.closeLabel = 'Back to lesson text',
     this.position,
     this.total,
     this.onPrevious,
@@ -62,6 +63,7 @@ class LessonMediaViewer extends StatefulWidget {
     this.surfaceBuilder,
     this.onClose,
   }) : previewSample = sample,
+       closeLabel = 'Back to lesson text',
        compactVideo = false,
        teacherResource = false,
        assetId = '',
@@ -70,7 +72,7 @@ class LessonMediaViewer extends StatefulWidget {
        load = null,
        assert((position == null) == (total == null)),
        assert(position == null || (position > 0 && position <= (total ?? 0)));
-  final String assetId, apiBaseUrl, title;
+  final String assetId, apiBaseUrl, title, closeLabel;
   final bool teacherResource;
   final PageLoader? load;
   final MediaPlayerSample? previewSample;
@@ -465,7 +467,22 @@ class _LessonMediaViewerState extends State<LessonMediaViewer> {
                   ],
                 ),
               ),
-            if (widget.position != null && !widget.compactVideo)
+            if (widget.compactVideo && !widget.teacherResource)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                child: Text(
+                  error == null ? widget.title : 'Needs attention',
+                  style: TextStyle(
+                    color: playback ? Colors.white : ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            if (widget.position != null &&
+                (!widget.compactVideo || !widget.teacherResource))
               Container(
                 key: const ValueKey('media-resource-navigation'),
                 padding: const EdgeInsets.symmetric(
@@ -608,7 +625,7 @@ class _LessonMediaViewerState extends State<LessonMediaViewer> {
                           Icons.menu_book_outlined,
                           size: AfaqDesign.iconSmall,
                         ),
-                        label: const Text('Back to lesson text'),
+                        label: Text(widget.closeLabel),
                       ),
                     Text(
                       widget.previewSample == null

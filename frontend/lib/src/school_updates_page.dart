@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'admin_forms.dart' show shortDate;
 import 'dashboard_components.dart';
 import 'foundation_ui.dart';
+import 'section_heading_band.dart';
 import 'teacher_ui.dart';
 
 String schoolUpdateStatus(Map<String, dynamic> row, DateTime now) {
@@ -143,15 +144,7 @@ class _SchoolUpdatesPageState extends State<SchoolUpdatesPage> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'School Updates',
-            style: TextStyle(
-              fontSize: 30,
-              fontWeight: FontWeight.w700,
-              color: ink,
-            ),
-          ),
-          const SizedBox(height: 8),
+          const WorkspacePageTitle('School updates'),
           const Text(
             'Notices and announcements shared by your school office.',
             style: TextStyle(color: muted),
@@ -193,6 +186,14 @@ class _SchoolUpdatesPageState extends State<SchoolUpdatesPage> {
             },
           ),
           const SizedBox(height: 22),
+          SectionHeadingBand(
+            'Find an update',
+            action: OutlinedButton.icon(
+              onPressed: () => setState(() => refresh++),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Refresh'),
+            ),
+          ),
           LayoutBuilder(
             builder: (context, bounds) => Wrap(
               spacing: 14,
@@ -260,11 +261,6 @@ class _SchoolUpdatesPageState extends State<SchoolUpdatesPage> {
                       }),
                     ),
                   ),
-                OutlinedButton.icon(
-                  onPressed: () => setState(() => refresh++),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Refresh'),
-                ),
                 if (query.isNotEmpty ||
                     audience.isNotEmpty ||
                     status.isNotEmpty)
@@ -281,25 +277,35 @@ class _SchoolUpdatesPageState extends State<SchoolUpdatesPage> {
             ),
           ),
           const SizedBox(height: 22),
+          const SectionHeadingBand('School notices'),
           if (visible.isEmpty)
-            const SurfacePanel(
+            SurfacePanel(
               child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 32),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 32,
+                  horizontal: 12,
+                ),
                 child: Column(
                   children: [
-                    Icon(Icons.campaign_outlined, size: 48, color: blue),
-                    SizedBox(height: 14),
+                    const Icon(Icons.campaign_outlined, size: 48, color: blue),
+                    const SizedBox(height: 14),
                     Text(
-                      'No updates match these filters.',
-                      style: TextStyle(
+                      rows.isEmpty
+                          ? 'No school notices yet.'
+                          : 'No updates match these filters.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    SizedBox(height: 8),
+                    const SizedBox(height: 8),
                     Text(
-                      'Try another search or audience.',
-                      style: TextStyle(color: muted),
+                      rows.isEmpty
+                          ? 'Notices shared with you by the school office will appear here.'
+                          : 'Clear the filters or try a different search.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: muted),
                     ),
                   ],
                 ),
@@ -379,29 +385,31 @@ class _SchoolUpdatesPageState extends State<SchoolUpdatesPage> {
               ],
             ),
           ),
-          const SizedBox(height: 20),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                '${filtered.length} updates | Page ${current + 1} of $pages',
-              ),
-              OutlinedButton(
-                onPressed: current == 0
-                    ? null
-                    : () => setState(() => page = current - 1),
-                child: const Text('Previous'),
-              ),
-              OutlinedButton(
-                onPressed: current + 1 >= pages
-                    ? null
-                    : () => setState(() => page = current + 1),
-                child: const Text('Next'),
-              ),
-            ],
-          ),
+          if (pages > 1) ...[
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '${filtered.length} updates | Page ${current + 1} of $pages',
+                ),
+                OutlinedButton(
+                  onPressed: current == 0
+                      ? null
+                      : () => setState(() => page = current - 1),
+                  child: const Text('Previous'),
+                ),
+                OutlinedButton(
+                  onPressed: current + 1 >= pages
+                      ? null
+                      : () => setState(() => page = current + 1),
+                  child: const Text('Next'),
+                ),
+              ],
+            ),
+          ],
         ],
       );
     },

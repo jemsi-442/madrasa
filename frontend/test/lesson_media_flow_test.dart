@@ -146,127 +146,108 @@ void main() {
   }
   for (final layout in [(390.0, 1.0), (1440.0, 1.0), (390.0, 2.0)]) {
     final (width, scale) = layout;
-    testWidgets('embedded media open in separate panels at $width/$scale', (
-      t,
-    ) async {
-      final f = MediaFixture();
-      await host(
-        t,
-        SizedBox(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: LearnerLessonReader(
-              id: '22',
-              embedded: true,
-              openVideoOnLoad: true,
-              outline: [
-                f.row('22', 'Reading words', 'OPEN', 0),
-                f.row('23', 'Next practice', 'OPEN', 0),
-              ],
-              apiBaseUrl: 'https://school.test',
-              submit: f.submit,
-              surfaceBuilder: f.surface,
-              load: (path) async {
-                for (final entry in {
-                  '34': 'VIDEO',
-                  '35': 'TEXT',
-                  '36': 'IMAGE',
-                  '37': 'PDF',
-                }.entries) {
-                  if (path.endsWith('/${entry.key}/open')) {
-                    return response(
-                      kind: entry.value,
-                      url:
-                          '/api/learner/assets/${entry.key}/deliver?token=signed',
-                    );
-                  }
-                }
-                final result = await f.load(path);
-                if (path == '/api/learner/lessons/22') {
+    testWidgets(
+      'embedded lesson switches one authorized media stage at $width/$scale',
+      (t) async {
+        final f = MediaFixture();
+        await host(
+          t,
+          SizedBox(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: LearnerLessonReader(
+                id: '22',
+                embedded: true,
+                openVideoOnLoad: true,
+                outline: [
+                  f.row('22', 'Reading words', 'OPEN', 0),
+                  f.row('23', 'Next practice', 'OPEN', 0),
+                ],
+                apiBaseUrl: 'https://school.test',
+                submit: f.submit,
+                surfaceBuilder: f.surface,
+                load: (path) async {
                   for (final entry in {
                     '34': 'VIDEO',
                     '35': 'TEXT',
                     '36': 'IMAGE',
                     '37': 'PDF',
                   }.entries) {
-                    result['lesson']['assets'].add({
-                      ...f.asset(
-                        entry.key,
-                        'Sample ${entry.value}',
-                        'OPEN',
-                        true,
-                      ),
-                      'assetType': entry.value,
-                    });
+                    if (path.endsWith('/${entry.key}/open')) {
+                      return response(
+                        kind: entry.value,
+                        url:
+                            '/api/learner/assets/${entry.key}/deliver?token=signed',
+                      );
+                    }
                   }
-                }
-                return result;
-              },
+                  final result = await f.load(path);
+                  if (path == '/api/learner/lessons/22') {
+                    for (final entry in {
+                      '34': 'VIDEO',
+                      '35': 'TEXT',
+                      '36': 'IMAGE',
+                      '37': 'PDF',
+                    }.entries) {
+                      result['lesson']['assets'].add({
+                        ...f.asset(
+                          entry.key,
+                          'Sample ${entry.value}',
+                          'OPEN',
+                          true,
+                        ),
+                        'assetType': entry.value,
+                      });
+                    }
+                  }
+                  return result;
+                },
+              ),
             ),
           ),
-        ),
-        width: width,
-        scale: scale,
-      );
-      expect(
-        t.widget<Text>(find.byKey(const ValueKey('resource-count-PDF'))).data,
-        '4 resources',
-      );
-      expect(find.text('Test VIDEO surface'), findsOneWidget);
-      for (final entry in {
-        '30': 'PDF',
-        '33': 'AUDIO',
-        '35': 'TEXT',
-        '36': 'IMAGE',
-      }.entries) {
-        await tap(
-          t,
-          find.byKey(ValueKey('open-separate-resource-${entry.key}')),
+          width: width,
+          scale: scale,
         );
-        expect(find.text('Test ${entry.value} surface'), findsOneWidget);
         expect(find.text('Test VIDEO surface'), findsOneWidget);
+        var previous = 'VIDEO';
+        for (final entry in {
+          '30': 'PDF',
+          '33': 'AUDIO',
+          '35': 'TEXT',
+          '36': 'IMAGE',
+        }.entries) {
+          await tap(t, find.byKey(ValueKey('open-resource-${entry.key}')));
+          expect(find.byType(LessonMediaViewer), findsOneWidget);
+          expect(find.text('Test ${entry.value} surface'), findsOneWidget);
+          expect(f.events, contains('dispose $previous'));
+          expect(
+            t
+                .widget<LessonMediaViewer>(find.byType(LessonMediaViewer))
+                .teacherResource,
+            isFalse,
+          );
+          previous = entry.value;
+        }
+        await tap(t, find.byKey(const ValueKey('return-to-lesson-text')));
+        expect(find.byType(LessonMediaViewer), findsNothing);
         expect(
           FocusManager.instance.primaryFocus?.debugLabel,
-          '${entry.value} resource panel',
+          'Lesson resources',
         );
-      }
-      expect(f.events.where((event) => event == 'mount VIDEO').length, 1);
-      expect(f.events, isNot(contains('dispose VIDEO')));
-      await tap(t, find.byKey(const ValueKey('close-separate-PDF')));
-      expect(find.text('Test PDF surface'), findsNothing);
-      for (final kind in ['VIDEO', 'AUDIO', 'TEXT', 'IMAGE']) {
-        expect(find.text('Test $kind surface'), findsOneWidget);
-        expect(f.events, isNot(contains('dispose $kind')));
-      }
-      expect(f.events, contains('dispose PDF'));
-      expect(find.byKey(const ValueKey('resource-open-30')), findsNothing);
-      await tap(t, find.byKey(const ValueKey('open-separate-resource-30')));
-      expect(find.text('Test PDF surface'), findsOneWidget);
-      expect(f.paths.where((path) => path.endsWith('/30/open')).length, 2);
-      expect(find.byKey(const ValueKey('resource-open-30')), findsOneWidget);
-      await tap(t, find.byKey(const ValueKey('open-separate-resource-37')));
-      expect(find.byKey(const ValueKey('resource-open-30')), findsNothing);
-      expect(find.byKey(const ValueKey('resource-open-37')), findsOneWidget);
-      expect(find.text('Test PDF surface'), findsOneWidget);
-      for (final kind in ['VIDEO', 'AUDIO', 'TEXT', 'IMAGE']) {
-        expect(find.text('Test $kind surface'), findsOneWidget);
-        expect(f.events, isNot(contains('dispose $kind')));
-      }
-      expect(f.writes, isEmpty);
-      final locked = t.widget<OutlinedButton>(
-        find.byKey(const ValueKey('open-separate-resource-31')),
-      );
-      expect(locked.onPressed, isNull);
-      await tap(t, find.byKey(const ValueKey('next-lesson')));
-      expect(f.paths, contains('/api/learner/lessons/23'));
-      for (final kind in ['PDF', 'AUDIO', 'TEXT', 'IMAGE']) {
-        expect(find.text('Test $kind surface'), findsNothing);
-        expect(f.events, contains('dispose $kind'));
-      }
-      expect(f.writes, isEmpty);
-      expect(t.takeException(), isNull);
-      await t.pumpWidget(const SizedBox());
-    });
+        await tap(t, find.byKey(const ValueKey('open-resource-30')));
+        expect(f.paths.where((p) => p.endsWith('/30/open')).length, 2);
+        final locked = t.widget<FilledButton>(
+          find.byKey(const ValueKey('open-resource-31')),
+        );
+        expect(locked.onPressed, isNull);
+        await tap(t, find.byKey(const ValueKey('next-lesson')));
+        expect(f.paths, contains('/api/learner/lessons/23'));
+        expect(find.text('Test PDF surface'), findsNothing);
+        expect(f.writes, isEmpty);
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
   }
 
   for (final width in [390.0, 1440.0]) {
@@ -757,7 +738,7 @@ void main() {
       await tap(t, find.byKey(const ValueKey('open-resource-33')));
       expect(f.events, ['mount PDF', 'dispose PDF', 'mount AUDIO']);
       expect(find.byType(TrackedSurface), findsOneWidget);
-      expect(find.text('Selected resource'), findsOneWidget);
+      expect(find.text('Viewing now'), findsOneWidget);
       await tap(t, find.byKey(const ValueKey('return-to-lesson-text')));
       expect(find.byType(LessonMediaViewer), findsNothing);
       expect(f.events.last, 'dispose AUDIO');

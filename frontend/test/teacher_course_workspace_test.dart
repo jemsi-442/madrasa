@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mif_app/src/api_client.dart';
 import 'package:mif_app/src/teacher_course_workspace.dart';
 import 'package:mif_app/src/teacher_courses_page.dart';
 
@@ -18,6 +19,173 @@ class _ExpansionStateBucket extends PageStorageBucket {
 }
 
 void main() {
+  testWidgets('Blocked deletion offers hiding without saving or losing edits', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 2200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final writes = <Map<String, dynamic>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TeacherCourseWorkspace(
+              load: (path) async {
+                if (path.endsWith('/courses'))
+                  return [
+                    {'id': 'c', 'title': 'Course'},
+                  ];
+                if (path.endsWith('/modules'))
+                  return [
+                    {'id': 'm', 'title': 'Module'},
+                  ];
+                if (path.endsWith('/lessons'))
+                  return [
+                    {
+                      'id': 'l',
+                      'title': 'Practice',
+                      'publicationStatus': 'PUBLISHED',
+                    },
+                  ];
+                return [];
+              },
+              submit: (_, body) async => body,
+              remove: (_) async => throw const ApiException(
+                'Learner activity',
+                409,
+                code: 'LESSON_HAS_ACTIVITY',
+              ),
+              update: (path, body) async {
+                expect(path, '/api/courses/lessons/l');
+                writes.add(body);
+                return body;
+              },
+              onPreview: (_, _, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final state = tester.state<TeacherCourseWorkspaceState>(
+      find.byType(TeacherCourseWorkspace),
+    );
+    state.notes.text = 'Unfinished practice notes';
+    state.updateDirtyState();
+    await tester.pumpAndSettle();
+    Future<void> press(String text, {bool dialog = false}) async {
+      final button = dialog
+          ? find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text(text),
+            )
+          : find.text(text);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    for (final closeOnly in [true, false]) {
+      await press('Delete lesson');
+      await press('Delete lesson', dialog: true);
+      expect(find.text('Keep learner history'), findsOneWidget);
+      expect(writes, isEmpty);
+      await press(closeOnly ? 'Close' : 'Hide from learners', dialog: true);
+      expect(
+        state.lesson?['publicationStatus'],
+        closeOnly ? 'PUBLISHED' : 'DRAFT',
+      );
+    }
+    expect(writes, [
+      {'publicationStatus': 'DRAFT'},
+    ]);
+    expect(state.lessons['m']!.single['publicationStatus'], 'DRAFT');
+    expect(state.notes.text, 'Unfinished practice notes');
+    expect(state.dirty, isTrue);
+  });
+  testWidgets('Teacher confirms removal of one file or the whole lesson', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final requests = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TeacherCourseWorkspace(
+              load: (path) async {
+                if (path.endsWith('/courses'))
+                  return [
+                    {'id': '1', 'title': 'Practice course'},
+                  ];
+                if (path.endsWith('/modules'))
+                  return [
+                    {'id': '2', 'title': 'Practice module'},
+                  ];
+                if (path.endsWith('/lessons'))
+                  return [
+                    {
+                      'id': '3',
+                      'title': 'Practice lesson',
+                      'publicationStatus': 'DRAFT',
+                    },
+                  ];
+                return [
+                  {
+                    'id': '4',
+                    'title': 'Practice guide',
+                    'assetType': 'PDF',
+                    'visibility': 'LOCKED',
+                  },
+                ];
+              },
+              submit: (_, body) async => body,
+              update: (_, body) async => body,
+              remove: (path) async {
+                requests.add(path);
+                return {};
+              },
+              onPreview: (_, _, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> press(String label, {bool dialog = false}) async {
+      final target = dialog
+          ? find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text(label),
+            )
+          : find.text(label);
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await press('Delete lesson');
+    await press('Cancel', dialog: true);
+    expect(requests, isEmpty);
+    await press('Remove resource');
+    await press('Remove resource', dialog: true);
+    expect(requests, ['/api/courses/lessons/3/assets/4']);
+    expect(find.text('Practice guide'), findsNothing);
+    await press('Delete lesson');
+    await press('Delete lesson', dialog: true);
+    expect(requests.last, '/api/courses/lessons/3');
+    final state = tester.state<TeacherCourseWorkspaceState>(
+      find.byType(TeacherCourseWorkspace),
+    );
+    expect(state.lessons['2'], isEmpty);
+    expect(state.lesson, isNull);
+    expect(tester.takeException(), isNull);
+  });
   for (final failureStage in ['modules', 'lessons']) {
     testWidgets('Initial $failureStage failure can retry without empty state', (
       tester,

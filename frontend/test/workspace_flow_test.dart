@@ -97,7 +97,297 @@ Future<void> tap(WidgetTester tester, Finder target) async {
 int section(WidgetTester tester) =>
     tester.widget<WorkspaceSidebar>(find.byType(WorkspaceSidebar)).selected;
 
+Future<void> deviceBack(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+  expect(tester.takeException(), isNull);
+}
+
+Future<void> sidebarHome(WidgetTester tester) async {
+  final home = find.byKey(const ValueKey('nav-0'));
+  await tester.scrollUntilVisible(
+    home,
+    -300,
+    scrollable: find
+        .descendant(
+          of: find.byType(WorkspaceSidebar),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await tap(tester, home);
+}
+
 void main() {
+  testWidgets(
+    'phone: a published report opens the selected child current teacher, not the report author',
+    (tester) async {
+      const teacher = {'id': '9', 'fullName': 'Synthetic current teacher'};
+      const second = {
+        'id': '2',
+        'fullName': 'Synthetic second child',
+        'currentClass': {'teacher': teacher},
+      };
+      const thread = {'id': '54', 'student': second, 'contact': teacher};
+      final opens = <dynamic>[];
+      var sends = 0;
+      http.Response ok(Object data) =>
+          http.Response(jsonEncode({'success': true, 'data': data}), 200);
+      await showWorkspace(
+        tester,
+        'PARENT',
+        mobile: true,
+        width: 390,
+        respond: (req) async {
+          final path = req.url.path;
+          if (path.endsWith('/overview'))
+            return ok({
+              'children': [
+                {'id': '1', 'fullName': 'Synthetic first child'},
+                second,
+              ],
+            });
+          if (path == '/api/student-reports/children/2')
+            return ok({
+              'items': [
+                {
+                  'id': '81',
+                  'publishedOn': '2026-09-21',
+                  'snapshot': {
+                    'student': second,
+                    'teacher': 'Synthetic former teacher',
+                    'period': {'name': 'Test term'},
+                  },
+                },
+              ],
+              'meta': {'totalItems': 1},
+            });
+          if (path.endsWith('/conversations') && req.method == 'POST') {
+            opens.add(jsonDecode(req.body));
+            if (opens.length == 1) return http.Response('{}', 503);
+            return ok(thread);
+          }
+          if (path.endsWith('/conversations'))
+            return ok({
+              'items': [],
+              'meta': {'totalPages': 1},
+            });
+          if (path.endsWith('/conversations/54'))
+            return ok({...thread, 'messages': []});
+          if (path.endsWith('/messages') && req.method == 'POST') sends++;
+          return http.Response('{}', 404);
+        },
+      );
+      tester
+          .widget<ParentPortalPage>(find.byType(ParentPortalPage))
+          .onOpen(9, childId: '2');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('View report'));
+      expect(find.text('Prepared by Synthetic former teacher'), findsOneWidget);
+      expect(
+        find.text('Current class teacher: Synthetic current teacher'),
+        findsOneWidget,
+      );
+      await tap(tester, find.text('Ask class teacher'));
+      expect(
+        find.textContaining('Could not open this conversation.'),
+        findsOneWidget,
+      );
+      expect(find.byType(Dialog), findsOneWidget);
+      await tap(tester, find.text('Ask class teacher'));
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('About Synthetic second child'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('message-composer')))
+            .controller!
+            .text,
+        isEmpty,
+      );
+      expect(opens, List.filled(2, {'studentId': '2', 'contactId': '9'}));
+      expect(sends, 0);
+      await deviceBack(tester);
+      final page = tester.widget<ParentPortalPage>(
+        find.byType(ParentPortalPage),
+      );
+      expect((page.page, page.childId), (9, '2'));
+      expect(find.text('View report'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'phone: second child late note opens their class teacher, not a sibling inbox thread',
+    (tester) async {
+      const teacher = {'id': '9', 'fullName': 'Test Teacher'};
+      const first = {'id': '10', 'fullName': 'Test One'};
+      const second = {
+        'id': '11',
+        'fullName': 'Test Two',
+        'attendance': {'LATE': 1, 'rate': 100},
+        'currentClass': {'name': 'Test group', 'teacher': teacher},
+      };
+      const thread = {'id': '31', 'student': second, 'contact': teacher};
+      final messages = <Map<String, dynamic>>[], opened = <dynamic>[];
+      var wrongThreadReads = 0;
+      http.Response ok(Object data) =>
+          http.Response(jsonEncode({'success': true, 'data': data}), 200);
+      await showWorkspace(
+        tester,
+        'PARENT',
+        mobile: true,
+        width: 390,
+        respond: (req) async {
+          final path = req.url.path;
+          if (path.endsWith('/workspace/overview') ||
+              path.endsWith('/dashboard/overview'))
+            return ok({
+              'children': [first, second],
+              'guardian': {},
+            });
+          if (path.endsWith('/children/11/attendance'))
+            return ok({
+              'student': second,
+              'summary': {'LATE': 1, 'PRESENT': 0, 'ABSENT': 0, 'EXCUSED': 0},
+              'records': [
+                {
+                  'status': 'LATE',
+                  'reason': 'Test bus arrived late',
+                  'date': '2026-12-02',
+                  'checkInTime': '08:15',
+                },
+              ],
+            });
+          if (path.endsWith('/conversations')) {
+            if (req.method == 'POST') {
+              opened.add(jsonDecode(req.body));
+              return ok(thread);
+            }
+            return ok({
+              'items': [
+                {'id': '30', 'student': first, 'contact': teacher},
+              ],
+              'meta': {'totalPages': 1},
+            });
+          }
+          if (path.endsWith('/31/messages')) {
+            messages.add({
+              'id': '81',
+              'body': jsonDecode(req.body)['body'],
+              'senderId': '1',
+            });
+            return ok({'message': messages.last});
+          }
+          if (path.endsWith('/conversations/31'))
+            return ok({
+              ...thread,
+              'messages': messages,
+              'totalMessages': messages.length,
+              'readThrough': '99',
+            });
+          if (path.endsWith('/conversations/30')) wrongThreadReads++;
+          return http.Response('{}', 404);
+        },
+      );
+      await tap(tester, find.byType(DropdownButtonFormField<String>));
+      await tap(tester, find.text('Test Two').last);
+      await tap(tester, find.text('Late arrival recorded'));
+      expect(find.text('Test bus arrived late'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Recent attendance & notes')).dy,
+        lessThan(tester.getTopLeft(find.text('Attendance calendar')).dy),
+      );
+      await tap(tester, find.text('Ask class teacher'));
+      expect(opened, [
+        {'studentId': '11', 'contactId': '9'},
+      ]);
+      expect(find.text('About Test Two'), findsOneWidget);
+      expect(find.text('In selected conversation'), findsNothing);
+      final field = find.byKey(const ValueKey('message-composer'));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'When did class start?');
+      await tap(tester, find.text('Send'));
+      expect(messages.single['body'], 'When did class start?');
+      messages.add({
+        'id': '82',
+        'senderId': '9',
+        'body': 'Class started at eight.',
+      });
+      await tap(tester, find.text('Refresh messages'));
+      expect(find.text('Class started at eight.'), findsOneWidget);
+      expect(wrongThreadReads, 0);
+      await deviceBack(tester);
+      expect(find.text('Test bus arrived late'), findsOneWidget);
+      expect(
+        tester.widget<ParentPortalPage>(find.byType(ParentPortalPage)).childId,
+        '11',
+      );
+    },
+  );
+
+  for (final role in ['TEACHER', 'PARENT']) {
+    testWidgets(
+      '$role phone Back keeps a draft or returns to the same inbox before leaving Messages',
+      (tester) async {
+        const person = {'id': '9', 'fullName': 'Synthetic contact'};
+        const student = {'id': '2', 'fullName': 'Synthetic child'};
+        const row = {'id': '40', 'contact': person, 'student': student};
+        final index = sectionsForRole(
+          role,
+        ).indexWhere((s) => s.path == '/api/family-messages/conversations');
+        await showWorkspace(
+          tester,
+          role,
+          mobile: true,
+          width: 390,
+          restoredSection: index,
+          respond: (req) async {
+            final data = switch (req.url.path) {
+              '/api/family-messages/conversations' => {
+                'items': [row],
+                'meta': {'totalPages': 1},
+              },
+              '/api/family-messages/conversations/40' => {
+                ...row,
+                'messages': [],
+                'readThrough': '0',
+              },
+              _ => <String, dynamic>{},
+            };
+            return http.Response(
+              jsonEncode({'success': true, 'data': data}),
+              200,
+            );
+          },
+        );
+        if (role == 'TEACHER')
+          await tap(tester, find.text('Family wrote last'));
+        await tap(tester, find.text('Synthetic contact'));
+        final draft = find.byKey(const ValueKey('message-composer'));
+        await tester.ensureVisible(draft);
+        await tester.enterText(draft, 'Unsent test question');
+        await deviceBack(tester);
+        expect(find.text('Leave this message?'), findsOneWidget);
+        await tap(tester, find.text('Keep draft'));
+        expect(
+          tester.widget<TextField>(draft).controller!.text,
+          'Unsent test question',
+        );
+        await deviceBack(tester);
+        await tap(tester, find.text('Discard draft'));
+        expect(find.byType(FamilyMessagesPage), findsOneWidget);
+        expect(find.text('Back to inbox'), findsNothing);
+        expect(find.text('Synthetic contact'), findsOneWidget);
+        if (role == 'TEACHER') {
+          expect(
+            tester.widget<FilterChip>(find.byType(FilterChip)).selected,
+            isTrue,
+          );
+        }
+        await deviceBack(tester);
+        expect(find.byType(FamilyMessagesPage), findsNothing);
+      },
+    );
+  }
+
   for (final role in ['ADMIN', 'TEACHER']) {
     for (final width in [390.0, 1440.0]) {
       testWidgets('curriculum opens inside $role workspace at $width', (
@@ -200,7 +490,7 @@ void main() {
               .initialClassId,
           'class-2',
         );
-        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await deviceBack(tester);
         curriculum = tester.widget<SchoolCurriculumPage>(
           find.byType(SchoolCurriculumPage),
         );
@@ -218,7 +508,7 @@ void main() {
               .initialClassId,
           'class-2',
         );
-        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await deviceBack(tester);
         tester
             .widget<SchoolCurriculumPage>(find.byType(SchoolCurriculumPage))
             .onClassChanged!('');
@@ -273,7 +563,7 @@ void main() {
               'class-1',
             );
           }
-          await tap(tester, find.byKey(const ValueKey('workspace-back')));
+          await deviceBack(tester);
           expect(
             tester
                 .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
@@ -319,7 +609,7 @@ void main() {
         await tester.pumpAndSettle();
         await tap(tester, find.text('Stay here'));
         expect(quran.note.text, 'Synthetic unfinished session');
-        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await deviceBack(tester);
         await tap(tester, find.text('Leave session'));
         expect(
           tester
@@ -365,8 +655,8 @@ void main() {
               .initialLocation,
           isNull,
         );
-        await tap(tester, find.byKey(const ValueKey('workspace-back')));
-        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await deviceBack(tester);
+        await deviceBack(tester);
         final course = tester.widget<TeacherCoursesPage>(
           find.byType(TeacherCoursesPage),
         );
@@ -391,7 +681,7 @@ void main() {
         await tester.pumpAndSettle();
         workspace.selectSection(8);
         await tester.pumpAndSettle();
-        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await deviceBack(tester);
         final course = tester.widget<TeacherCoursesPage>(
           find.byType(TeacherCoursesPage),
         );
@@ -403,7 +693,7 @@ void main() {
         await tester.pumpAndSettle();
         workspace.selectSection(8);
         await tester.pumpAndSettle();
-        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await deviceBack(tester);
         expect(
           tester
               .widget<TeacherCoursesPage>(find.byType(TeacherCoursesPage))
@@ -444,14 +734,14 @@ void main() {
         );
         expect(reports.initialClassId, 'class-2');
         expect(reports.admin, isFalse);
-        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await deviceBack(tester);
         expect(
           tester
               .widget<AssessmentsPage>(find.byType(AssessmentsPage))
               .initialClassId,
           'class-2',
         );
-        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await deviceBack(tester);
         final restored = tester.widget<TeacherQuranPage>(
           find.byType(TeacherQuranPage),
         );
@@ -459,7 +749,7 @@ void main() {
         expect(restored.initialStudent?['id'], 'synthetic-learner-1');
         restored.onContextChanged!('class-2', null);
         await tap(tester, find.byKey(const ValueKey('next-page-8')));
-        await tap(tester, find.byKey(const ValueKey('workspace-back')));
+        await deviceBack(tester);
         final cleared = tester.widget<TeacherQuranPage>(
           find.byType(TeacherQuranPage),
         );
@@ -526,39 +816,40 @@ void main() {
       }
     });
 
-    testWidgets('$role has a visible trail, guarded Back, and Home reset', (
-      tester,
-    ) async {
-      await showWorkspace(tester, role);
-      expect(find.text('MY TEACHING WORKSPACE'), findsNothing);
-      expect(find.text('MY FINANCE WORKSPACE'), findsNothing);
-      expect(find.text(sectionsForRole(role).first.purpose), findsNothing);
-      expect(find.byKey(const ValueKey('workspace-trail')), findsOneWidget);
-      final sidebar = find.byType(WorkspaceSidebar);
-      for (final label in [
-        'OVERVIEW',
-        'MY LEARNERS',
-        'LESSON PLANNING',
-        'COLLECTIONS',
-        'SCHOOL MANAGEMENT',
-        'RESULTS',
-      ]) {
-        expect(
-          find.descendant(of: sidebar, matching: find.text(label)),
-          findsNothing,
-        );
-      }
-      expect(find.byKey(const ValueKey('workspace-back')), findsNothing);
-      await tap(tester, find.byKey(const ValueKey('nav-1')));
-      await tap(tester, find.byKey(const ValueKey('nav-2')));
-      expect(section(tester), 2);
-      expect(find.text(sectionsForRole(role)[2].purpose), findsNothing);
-      await tap(tester, find.byKey(const ValueKey('workspace-back')));
-      expect(section(tester), 1);
-      await tap(tester, find.byKey(const ValueKey('workspace-home')));
-      expect(section(tester), 0);
-      expect(find.byKey(const ValueKey('workspace-back')), findsNothing);
-    });
+    testWidgets(
+      '$role uses device Back and sidebar Home without a second header',
+      (tester) async {
+        await showWorkspace(tester, role);
+        expect(find.text('MY TEACHING WORKSPACE'), findsNothing);
+        expect(find.text('MY FINANCE WORKSPACE'), findsNothing);
+        expect(find.text(sectionsForRole(role).first.purpose), findsNothing);
+        expect(find.byKey(const ValueKey('workspace-trail')), findsNothing);
+        final sidebar = find.byType(WorkspaceSidebar);
+        for (final label in [
+          'OVERVIEW',
+          'MY LEARNERS',
+          'LESSON PLANNING',
+          'COLLECTIONS',
+          'SCHOOL MANAGEMENT',
+          'RESULTS',
+        ]) {
+          expect(
+            find.descendant(of: sidebar, matching: find.text(label)),
+            findsNothing,
+          );
+        }
+        expect(find.byKey(const ValueKey('workspace-back')), findsNothing);
+        await tap(tester, find.byKey(const ValueKey('nav-1')));
+        await tap(tester, find.byKey(const ValueKey('nav-2')));
+        expect(section(tester), 2);
+        expect(find.text(sectionsForRole(role)[2].purpose), findsNothing);
+        await deviceBack(tester);
+        expect(section(tester), 1);
+        await sidebarHome(tester);
+        expect(section(tester), 0);
+        expect(find.byKey(const ValueKey('workspace-back')), findsNothing);
+      },
+    );
   }
 
   testWidgets(
@@ -617,24 +908,11 @@ void main() {
     (tester) async {
       await showWorkspace(tester, 'ACCOUNTANT', restoredSection: 2);
       expect(section(tester), 2);
-      expect(find.byTooltip('Back to Home'), findsOneWidget);
-      await tap(tester, find.byKey(const ValueKey('workspace-back')));
+      await deviceBack(tester);
       expect(section(tester), 0);
       expect(find.byKey(const ValueKey('workspace-back')), findsNothing);
     },
   );
-
-  testWidgets('Back retains the bundled font without external font loading', (
-    tester,
-  ) async {
-    await showWorkspace(tester, 'ACCOUNTANT');
-    await tap(tester, find.byKey(const ValueKey('nav-1')));
-    final label = find.descendant(
-      of: find.byKey(const ValueKey('workspace-back')),
-      matching: find.text('Back'),
-    );
-    expect(DefaultTextStyle.of(tester.element(label)).style.fontFamily, 'Lato');
-  });
 
   testWidgets('reselecting a destination does not duplicate the Back trail', (
     tester,
@@ -642,7 +920,7 @@ void main() {
     await showWorkspace(tester, 'ACCOUNTANT');
     await tap(tester, find.byKey(const ValueKey('nav-1')));
     await tap(tester, find.byKey(const ValueKey('nav-1')));
-    await tap(tester, find.byKey(const ValueKey('workspace-back')));
+    await deviceBack(tester);
     expect(section(tester), 0);
     expect(find.byKey(const ValueKey('workspace-back')), findsNothing);
   });
@@ -660,10 +938,10 @@ void main() {
     await tester.pumpAndSettle();
     page().onOpen(const FinanceDestination(3));
     await tester.pumpAndSettle();
-    await tap(tester, find.byKey(const ValueKey('workspace-back')));
+    await deviceBack(tester);
     expect(page().destination.invoiceId, '99');
     expect(page().destination.invoiceNo, 'INV-99');
-    await tap(tester, find.byKey(const ValueKey('workspace-back')));
+    await deviceBack(tester);
     expect(page().destination.status, 'OVERDUE');
     expect(section(tester), 1);
   });
@@ -692,7 +970,7 @@ void main() {
             .initialClassId,
         'class-1',
       );
-      await tap(tester, find.byKey(const ValueKey('workspace-back')));
+      await deviceBack(tester);
       final students = tester.widget<TeacherStudentsPage>(
         find.byType(TeacherStudentsPage),
       );
@@ -721,7 +999,7 @@ void main() {
           .initialClassId,
       'class-2',
     );
-    await tap(tester, find.byKey(const ValueKey('workspace-back')));
+    await deviceBack(tester);
     expect(
       tester
           .widget<AttendanceRegisterPage>(find.byType(AttendanceRegisterPage))
@@ -740,7 +1018,7 @@ void main() {
       await tester.pumpAndSettle();
       page().onOpen(8, childId: 'child-2');
       await tester.pumpAndSettle();
-      await tap(tester, find.byKey(const ValueKey('workspace-back')));
+      await deviceBack(tester);
       expect(page().page, 2);
       expect(page().childId, 'child-1');
     },
@@ -765,17 +1043,13 @@ void main() {
         find.byType(FamilyMessagesPage),
       );
       messages.composer.text = 'Do not discard this draft';
-      final back = tester.widget<TextButton>(
-        find.byKey(const ValueKey('workspace-back')),
-      );
-      back.onPressed!();
-      back.onPressed!();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('Leave this message?'), findsOneWidget);
       await tap(tester, find.text('Keep draft'));
       expect(section(tester), 7);
       expect(messages.composer.text, 'Do not discard this draft');
-      await tap(tester, find.byKey(const ValueKey('workspace-home')));
+      await sidebarHome(tester);
       await tap(tester, find.text('Discard draft'));
       expect(section(tester), 0);
       expect(find.byKey(const ValueKey('workspace-back')), findsNothing);
@@ -840,7 +1114,7 @@ void main() {
           expect(find.byTooltip('Find a page'), findsNothing);
           await tap(tester, find.byKey(const ValueKey('nav-1')));
           expect(find.byType(AlertDialog), findsNothing);
-          expect(find.byKey(const ValueKey('workspace-back')), findsOneWidget);
+          expect(find.byKey(const ValueKey('workspace-trail')), findsNothing);
           final title = sectionsForRole(role)[1].title;
           if (mobile) {
             expect(find.byType(Drawer), findsNothing);
@@ -861,7 +1135,7 @@ void main() {
               title,
             );
           }
-          await tap(tester, find.byKey(const ValueKey('workspace-back')));
+          await deviceBack(tester);
           expect(find.byKey(const ValueKey('workspace-back')), findsNothing);
           expect(tester.takeException(), isNull);
         },
@@ -874,7 +1148,7 @@ void main() {
     await tap(tester, find.byKey(const ValueKey('nav-1')));
     await tap(tester, find.byKey(const ValueKey('next-page-2')));
     expect(section(tester), 2);
-    await tap(tester, find.byKey(const ValueKey('workspace-back')));
+    await deviceBack(tester);
     expect(section(tester), 1);
   });
 

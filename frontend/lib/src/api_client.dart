@@ -32,10 +32,11 @@ String defaultApiBaseUrl() {
 }
 
 class ApiException implements Exception {
-  const ApiException(this.message, this.statusCode);
+  const ApiException(this.message, this.statusCode, {this.code});
 
   final String message;
   final int statusCode;
+  final String? code;
 
   @override
   String toString() => message;
@@ -147,6 +148,8 @@ class MifApiClient {
             headers: headers,
             body: body == null ? null : jsonEncode(body),
           );
+        case 'DELETE':
+          response = await _client.delete(uri, headers: headers);
         case 'GET':
           response = await _client.get(uri, headers: headers);
         default:
@@ -188,9 +191,12 @@ class MifApiClient {
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      final details = envelope['errors'];
+      final code = details is Map ? details['code'] : null;
       throw ApiException(
         envelope['message']?.toString() ?? 'Please try again.',
         response.statusCode,
+        code: code is String ? code : null,
       );
     }
     return envelope['data'];
@@ -214,12 +220,16 @@ class MifApiClient {
     }
   }
 
-  Future<AuthSession> login(String login, String password) =>
+  Future<AuthSession> login(String login, String password, {String? code}) =>
       authOperation(() async {
         final data = await request(
           '$authPath/login',
           method: 'POST',
-          body: {'login': login.trim(), 'password': password},
+          body: {
+            'login': login.trim(),
+            'password': password,
+            if (code != null) 'code': code,
+          },
         );
         return AuthSession.fromJson(data as Map<String, dynamic>);
       });

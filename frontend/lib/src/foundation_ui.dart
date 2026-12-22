@@ -167,6 +167,8 @@ class DashboardMetric extends StatelessWidget {
     required this.accent,
     this.note,
     this.dense = false,
+    this.labelFirst = false,
+    this.action,
   });
   final String label;
   final String value;
@@ -174,6 +176,8 @@ class DashboardMetric extends StatelessWidget {
   final Color accent;
   final String? note;
   final bool dense;
+  final bool labelFirst;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -188,13 +192,24 @@ class DashboardMetric extends StatelessWidget {
         ),
         child: Icon(icon, color: accent, size: AfaqDesign.iconSize),
       );
+      final caption = Text(
+        label,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: ink,
+          fontSize: AfaqDesign.secondarySize,
+          fontWeight: labelFirst ? FontWeight.w700 : null,
+        ),
+      );
       final content = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (labelFirst) ...[caption, const SizedBox(height: 8)],
           Text(
             value,
-            maxLines: 1,
+            maxLines: labelFirst ? 2 : 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: ink,
@@ -203,16 +218,7 @@ class DashboardMetric extends StatelessWidget {
               height: 1.15,
             ),
           ),
-          const SizedBox(height: 5),
-          Text(
-            label,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: ink,
-              fontSize: AfaqDesign.secondarySize,
-            ),
-          ),
+          if (!labelFirst) ...[const SizedBox(height: 5), caption],
           if (note != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -225,6 +231,7 @@ class DashboardMetric extends StatelessWidget {
               ),
             ),
           ],
+          if (action != null) action!,
         ],
       );
       return Container(

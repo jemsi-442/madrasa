@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'design_tokens.dart';
+import 'section_heading_band.dart';
 
 /// Written content stays separate from media and teaching records.
 class TeacherLessonReading extends StatelessWidget {
@@ -27,34 +28,7 @@ class TeacherLessonReading extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF6E7BC),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Icon(
-                Icons.article_outlined,
-                color: AfaqDesign.actionGold,
-                size: 28,
-              ),
-            ),
-            const SizedBox(width: 14),
-            const Expanded(
-              child: Text(
-                'Lesson notes',
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w700,
-                  color: AfaqDesign.ink,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
+        const SectionHeadingBand('Lesson notes'),
         Align(
           alignment: Alignment.centerLeft,
           child: ConstrainedBox(

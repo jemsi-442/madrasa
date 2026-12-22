@@ -1,19 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { classDependencies } from "../src/modules/admin-panel/class-management";
 import { prisma } from "../src/shared/db/prisma";
-import { env } from "../src/config/env";
 import { api } from "./helpers/api-client";
+
+const sessions = schoolFixtureSessions();
 
 describe("admin class management", () => {
   let orgId: bigint, otherOrg: bigint, branch: bigint, otherBranch: bigint;
   let admin: bigint, teacher: bigint, replacement: bigint, foreignTeacher: bigint;
   let group: bigint, outside: bigint, foreign: bigint, pupil: bigint;
   const curriculumVersionIds: string[] = [];
-  const token = (role = "ADMIN") => jwt.sign({ sub: String(role === "ADMIN" ? admin : teacher),
-    orgId: String(orgId), role, type: "access" }, env.JWT_SECRET, { expiresIn: "10m" });
+  const token = (role = "ADMIN") => sessions.token({ sub: String(role === "ADMIN" ? admin : teacher),
+    orgId: String(orgId), role, type: "access" });
   const read = (id = group, role = "ADMIN") => api.get(`/api/admin/classes/${id}/record`)
     .set("Authorization", `Bearer ${token(role)}`);
   const change = (id: bigint, action: string, body: object, role = "ADMIN") =>
@@ -36,8 +37,10 @@ describe("admin class management", () => {
     outside = (await prisma.class.create({ data: { orgId, branchId: otherBranch, name: "Outside", level: "Primary", academicYear: "2026" } })).id;
     foreign = (await prisma.class.create({ data: { orgId: otherOrg, branchId: privateBranch, name: "Foreign", level: "Primary", academicYear: "2026" } })).id;
     pupil = (await prisma.student.create({ data: { orgId, branchId: branch, fullName: "Test pupil", admissionNo: "ONE" } })).id;
+    await sessions.start(admin, teacher);
   });
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: [orgId, otherOrg].filter(Boolean) } };
     await prisma.studentReport.deleteMany({ where });
     await prisma.reportingPeriod.deleteMany({ where });

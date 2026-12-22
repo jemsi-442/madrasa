@@ -9,6 +9,10 @@ List<int>? workspacePageOrder(String role) =>
 
 List<int> relatedWorkspacePages(String role, int page) {
   if (page == 0) return const [];
+  // These parent pages provide their own child-scoped actions.
+  if (role == 'PARENT' && page >= 1 && page <= 9) {
+    return const [];
+  }
   // Teaching suggestions move toward recording, reporting and communication.
   // Returning to an earlier task belongs to Back or the sidebar, not Next.
   if (role == 'TEACHER') {
@@ -64,89 +68,6 @@ List<int> relatedWorkspacePages(String role, int page) {
     if (journey.contains(page)) next.addAll(journey.where((i) => i != page));
   }
   return next.take(2).toList();
-}
-
-class WorkspaceTrail extends StatelessWidget {
-  const WorkspaceTrail({
-    super.key,
-    required this.homeTitle,
-    required this.pageTitle,
-    required this.atHome,
-    required this.onHome,
-    this.backTitle,
-    this.onBack,
-  });
-  final String homeTitle, pageTitle;
-  final bool atHome;
-  final String? backTitle;
-  final VoidCallback onHome;
-  final VoidCallback? onBack;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    key: const ValueKey('workspace-trail'),
-    color: Colors.white,
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: line)),
-      ),
-      child: Row(
-        children: [
-          if (onBack != null) ...[
-            Tooltip(
-              message: 'Back to $backTitle',
-              child: TextButton.icon(
-                key: const ValueKey('workspace-back'),
-                onPressed: onBack,
-                icon: const Icon(
-                  Icons.arrow_back_rounded,
-                  size: AfaqDesign.iconSmall,
-                ),
-                label: const Text('Back'),
-                style: TextButton.styleFrom(
-                  foregroundColor: ink,
-                  minimumSize: const Size(0, 48),
-                  textStyle: Theme.of(
-                    context,
-                  ).textTheme.labelLarge?.copyWith(fontSize: 13),
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-          ],
-          IconButton(
-            key: const ValueKey('workspace-home'),
-            tooltip: 'Go to $homeTitle',
-            onPressed: atHome ? null : onHome,
-            icon: const Icon(Icons.home_outlined, size: AfaqDesign.iconSmall),
-          ),
-          if (!atHome)
-            const Icon(
-              Icons.chevron_right,
-              color: muted,
-              size: AfaqDesign.iconSmall,
-            ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Semantics(
-              label: 'Current page: $pageTitle',
-              child: Text(
-                pageTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: ink,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }
 
 class WorkspaceNextSteps extends StatelessWidget {

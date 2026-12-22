@@ -22,14 +22,14 @@ const paths = [
   "/api/teacher-workspace/quran/content/chapters/1/verses?page=1&per_page=1",
 ];
 function token(role = "TEACHER", ver = 0, type = "access") {
-  return jwt.sign({ sub: "9", orgId: "8", role, ver, type }, "synthetic-school-key",
+  return jwt.sign({ sub: "9", orgId: "8", role, ver, type, sid: "a".repeat(64) }, "synthetic-school-key",
     { expiresIn: "5m" });
 }
 const chapters = vi.spyOn(QuranContentClient.prototype, "chapters");
 const verses = vi.spyOn(QuranContentClient.prototype, "verses");
 beforeEach(() => {
   vi.clearAllMocks();
-  db.user.findFirst.mockResolvedValue({ authVersion: 0, branchId: null });
+  db.user.findFirst.mockResolvedValue({ authVersion: 0, branchId: null, refreshTokens: [{ id: 1n }] });
   db.student.findFirst.mockResolvedValue({ id: 1n, learnerUser: { id: 9n } });
   chapters.mockResolvedValue({
     provider: "Quran Foundation", environment: "prelive", limitedContent: true,

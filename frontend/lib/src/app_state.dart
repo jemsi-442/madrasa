@@ -87,14 +87,14 @@ class AppState extends ChangeNotifier {
   bool busy = false;
   String? error;
 
-  Future<bool> signIn(String login, String password) async {
+  Future<bool> signIn(String login, String password, {String? code}) async {
     final version = ++_authVersion;
     restoring = false;
     busy = true;
     error = null;
     notifyListeners();
     try {
-      final signedIn = await api.login(login, password);
+      final signedIn = await api.login(login, password, code: code);
       if (_disposed || version != _authVersion) return false;
       _refreshing = null;
       _acceptedSession(signedIn);
@@ -180,6 +180,9 @@ class AppState extends ChangeNotifier {
 
   Future<dynamic> update(String path, Map<String, dynamic> body) =>
       dataWrite(() => _request(path, method: 'PATCH', body: body));
+
+  Future<dynamic> remove(String path) =>
+      dataWrite(() => _request(path, method: 'DELETE'));
 
   Future<dynamic> uploadLesson(
     String lessonId,

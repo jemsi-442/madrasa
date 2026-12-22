@@ -100,7 +100,11 @@ for 60 seconds. Duplicate surah IDs or verse counts that disagree with the
 verified local catalog are rejected without caching the response.
 A provider 401 triggers one token renewal and one retry only.
 Other upstream errors use a generic 503 without provider bodies or secrets.
-Requests have a ten-second timeout and reject redirects. URLs are fixed by
+Teacher and learner routes share the provider token and chapter cache only after
+their own authorization checks. On a connection timeout, reset or temporary DNS
+failure the client retries once (6 seconds for the initial connection attempt,
+10 for the second). HTTP errors, invalid payloads and redirects do not trigger
+this transport retry. URLs are fixed by
 environment; clients cannot supply an upstream URL. No learner data is sent.
 
 Run `npm test -- tests/quran-content.test.ts` from backend.

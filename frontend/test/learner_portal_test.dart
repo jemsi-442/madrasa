@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mif_app/src/admin_theme.dart';
 import 'package:mif_app/src/learner_portal_page.dart';
+import 'package:mif_app/src/learner_home_summary.dart';
 import 'package:mif_app/src/quran_reader.dart';
 import 'package:mif_app/src/workspace.dart';
 
@@ -174,6 +175,29 @@ void screen(WidgetTester tester, double width) {
 }
 
 void main() {
+  for (final width in [390.0, 1440.0]) {
+    testWidgets('home summary cards align without truncation at $width', (
+      tester,
+    ) async {
+      screen(tester, width);
+      await tester.pumpWidget(
+        host(LearnerPortalPage(page: 0, load: load, onOpen: (_) {})),
+      );
+      await tester.pumpAndSettle();
+      final cards = find.byType(LearnerSummaryCard);
+      expect(cards, findsNWidgets(4));
+      final bounds = List.generate(4, (i) => tester.getRect(cards.at(i)));
+      expect(bounds[0].top, bounds[1].top);
+      expect(bounds[0].bottom, bounds[1].bottom);
+      if (width < 500) {
+        expect(bounds[2].top, greaterThan(bounds[0].bottom));
+        expect(bounds[2].left, bounds[0].left);
+      } else {
+        expect(bounds[3].bottom, bounds[0].bottom);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets('recorded passage opens learner reader at the recorded range', (
     tester,
   ) async {
@@ -207,6 +231,50 @@ void main() {
     expect(requests.last, '/api/learner/workspace/quran/content/chapters');
     expect(tester.takeException(), isNull);
   });
+  for (final width in [390.0, 1440.0]) {
+    testWidgets('learner reader button opens the general reader at $width', (
+      tester,
+    ) async {
+      screen(tester, width);
+      final requests = <String>[];
+      await tester.pumpWidget(
+        host(
+          LearnerPortalPage(
+            page: 7,
+            onOpen: (_) => fail('Reader should stay on this page'),
+            load: (path) async {
+              if (path.contains('/content/')) {
+                requests.add(path);
+                return {'chapters': []};
+              }
+              return load(path);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final button = find.widgetWithText(QuranReaderButton, "Read Qur'an");
+      expect(
+        find.descendant(
+          of: button,
+          matching: find.text('Choose a surah to read'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(requests, ['/api/learner/workspace/quran/content/chapters']);
+      expect(
+        tester.widget<QuranReader>(find.byType(QuranReader)).initialChapterId,
+        isNull,
+      );
+      await tester.tap(find.text('Close reader'));
+      await tester.pumpAndSettle();
+      expect(button, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets(
     'Quran learning links to lesson progress and teacher assessments',
     (tester) async {
@@ -278,10 +346,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('My courses'));
-    await tester.tap(find.text('Timetable'));
-    expect(opened, [1, 5]);
+    await tester.ensureVisible(find.text('View timetable'));
+    await tester.tap(find.text('View timetable'));
+    await tester.ensureVisible(find.text('Latest report'));
+    await tester.tap(find.text('Latest report'));
+    expect(opened, [1, 5, 9]);
     expect(find.text('80%'), findsWidgets);
-    expect(find.text('School notice'), findsOneWidget);
+    expect(find.text('My learning'), findsOneWidget);
   });
   testWidgets(
     'calendar navigation requests the selected month and refresh reloads it',
@@ -427,7 +498,7 @@ void main() {
     fail = false;
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    expect(find.text('Your learning'), findsOneWidget);
+    expect(find.text('My learning'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

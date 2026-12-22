@@ -1,18 +1,19 @@
 import { randomUUID } from "node:crypto";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/shared/db/prisma";
-import { env } from "../src/config/env";
 import { api } from "./helpers/api-client";
+
+const sessions = schoolFixtureSessions();
 
 describe("reviewed academic assessments", () => {
   let orgId: bigint, otherOrg: bigint, branchId: bigint, branch2: bigint;
   let teacher: bigint, teacher2: bigint, admin: bigint, parent: bigint, stranger: bigint;
   let classId: bigint, subjectId: bigint, child: bigint, peer: bigint, guardianId: bigint;
   let id: string, revision: number;
-  const auth = (user: bigint, role?: string, org = orgId) => `Bearer ${jwt.sign({
+  const auth = (user: bigint, role?: string, org = orgId) => `Bearer ${sessions.token({
     sub: String(user), orgId: String(org), role: role ?? (user === admin ? "ADMIN" : [teacher, teacher2].includes(user) ? "TEACHER" : "PARENT"), type: "access",
-  }, env.JWT_SECRET, { expiresIn: "10m" })}`;
+  })}`;
   const get = (path: string, user = teacher, role?: string, org = orgId) =>
     api.get(`/api/assessments${path}`).set("Authorization", auth(user, role, org));
   const post = (path: string, body: object, user = teacher, role?: string) =>
@@ -42,8 +43,10 @@ describe("reviewed academic assessments", () => {
     peer = (await prisma.student.create({ data: { orgId, branchId, classId, fullName: "PEER PRIVATE NAME", admissionNo: "A2" } })).id;
     guardianId = (await prisma.guardian.create({ data: { orgId, userId: parent, fullName: "Parent", phone: "PRIVATE PHONE" } })).id;
     await prisma.studentGuardian.create({ data: { orgId, guardianId, studentId: child } });
+    await sessions.start(teacher, teacher2, admin, parent, stranger);
   });
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: [orgId, otherOrg].filter(Boolean) } };
     await prisma.assessmentRelease.deleteMany({ where });
     await prisma.assessmentResult.deleteMany({ where });

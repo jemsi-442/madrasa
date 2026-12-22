@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import 'admin_forms.dart' show shortDate;
 import 'dashboard_components.dart';
 import 'foundation_ui.dart';
+import 'learner_home_summary.dart';
 import 'parent_academics.dart';
 import 'parent_reports.dart';
 import 'parent_portal_page.dart' show FamilyAttendanceCalendar, attendanceColor;
-import 'report_preview.dart';
+import 'section_heading_band.dart';
 import 'teacher_ui.dart';
 import 'quran_reader.dart';
 
@@ -23,7 +24,7 @@ class LearnerPortalPage extends StatefulWidget {
   final PageLoader load;
   final int page, refreshToken;
   final ValueChanged<int> onOpen;
-  final Widget? learningLibrary;
+  final Widget Function(Widget schedule)? learningLibrary;
   @override
   State<LearnerPortalPage> createState() => _LearnerPortalPageState();
 }
@@ -123,264 +124,155 @@ class _LearnerPortalPageState extends State<LearnerPortalPage> {
   };
 
   Widget dashboard() => data('$base/overview', (result) {
-    final student = recordMap(result['student']),
-        register = recordMap(result['attendance']);
-    final quran = recordMap(result['quran']),
-        academics = recordMap(result['academics']);
-    final report = recordMap(result['latestReport']),
-        subjects = recordList(academics['subjects']);
-    final notices = recordList(result['announcements']);
-    return stack([
-      Wrap(
-        spacing: 12,
-        runSpacing: 8,
+    final student = recordMap(result['student']);
+    final register = recordMap(result['attendance']);
+    final quran = recordMap(result['quran']);
+    final academics = recordMap(result['academics']);
+    final report = recordMap(result['latestReport']);
+    final sessions = recordList(result['sessions']);
+    final today = DateTime.tryParse(recordText(result['today'], ''));
+    final dates = MaterialLocalizations.of(context);
+    final month = today == null
+        ? recordText(result['month'], '')
+        : dates.formatMonthYear(today);
+    final schedule = SurfacePanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TeacherTag(
-            recordText(
-              recordMap(student['currentClass'])['name'],
-              'Independent learner',
+          SectionHeadingBand(
+            "Today's classes",
+            subtitle: shortDate(result['today']),
+          ),
+          if (sessions.isEmpty)
+            const EmptyRecords('No scheduled classes for this day.'),
+          for (final row in sessions)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: DecoratedBox(
+                decoration: AfaqDesign.panelDecoration(accent: blue),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.schedule_outlined,
+                            size: 18,
+                            color: blue,
+                          ),
+                          Text(
+                            "${recordText(row['startsAt'])} – ${recordText(row['endsAt'])}",
+                            style: const TextStyle(
+                              color: blue,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        recordText(row['subject']),
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(color: ink, fontWeight: FontWeight.w700),
+                      ),
+                      if (recordText(row['room'], '').isNotEmpty)
+                        Text(
+                          recordText(row['room']),
+                          style: const TextStyle(color: muted),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
-          Text(
-            recordText(student['admissionNo']),
-            style: const TextStyle(color: muted),
-          ),
-          Text(
-            recordText(recordMap(student['branch'])['name']),
-            style: const TextStyle(color: muted),
+          OutlinedButton.icon(
+            onPressed: () => widget.onOpen(5),
+            icon: const Icon(Icons.calendar_month_outlined),
+            label: const Text('View timetable'),
           ),
         ],
       ),
-      MetricRow(
+    );
+    LearnerSummaryCard summary(
+      String label,
+      String value,
+      String note,
+      IconData icon,
+      Color accent,
+      int page,
+    ) => LearnerSummaryCard(
+      label,
+      value,
+      note,
+      icon,
+      accent,
+      page,
+      onOpen: widget.onOpen,
+    );
+    return stack([
+      LearnerHomeIdentity(
+        name: recordText(student['fullName']),
+        group: recordText(
+          recordMap(student['currentClass'])['name'],
+          student['programCategory'] == 'COURSE_STUDENT'
+              ? 'Independent learner'
+              : 'No class assigned',
+        ),
+        number: student['admissionNo']?.toString(),
+        campus: recordMap(student['branch'])['name']?.toString(),
+        date: today == null ? null : dates.formatFullDate(today),
+      ),
+      LearnerSummaryGrid(
         children: [
-          metric(
+          summary(
             'Attendance',
-            percent(register['rate']),
+            register['rate'] == null ? '—' : percent(register['rate']),
+            "${register['rate'] == null && register['markedDays'] == 0 ? 'No records' : 'Recorded days'} · $month",
             Icons.event_available_outlined,
             blue,
-            '${result['month']} - recorded days only',
+            6,
           ),
-          metric(
-            "Qur'an progress",
-            percent(quran['percent']),
+          summary(
+            "Recorded Qur’an",
+            quran['percent'] == null ? '—' : percent(quran['percent']),
+            "${recordText(quran['memorisedAyahs'], '—')} independently memorised ayahs",
             Icons.menu_book_outlined,
             forest,
-            '${quran['memorisedAyahs']} independently memorised ayahs',
+            7,
           ),
-          metric(
+          summary(
             'Assessment average',
-            percent(academics['average']),
-            Icons.bar_chart_outlined,
+            academics['average'] == null ? '—' : percent(academics['average']),
+            "${academics['average'] == null ? 'No published results' : 'Published results'} · ${recordText(academics['year'], '')}",
+            Icons.bar_chart_rounded,
             gold,
-            'Published results in ${academics['year']}',
+            8,
           ),
-          metric(
+          summary(
             'Latest report',
             report.isEmpty ? 'Not published' : 'Ready to view',
-            Icons.description_outlined,
-            blue,
             report.isEmpty
                 ? 'Published reports appear here'
                 : recordText(
                     recordMap(recordMap(report['snapshot'])['period'])['name'],
                   ),
+            Icons.description_outlined,
+            const Color(0xFF8054BA),
+            9,
           ),
         ],
       ),
-      PanelColumns(
-        firstFlex: 2,
-
-        first:
-            widget.learningLibrary ??
-            panel(
-              'Your learning',
-              stack([
-                const Text(
-                  'Continue your courses, revisit lessons and follow your recorded progress.',
-                  style: TextStyle(color: muted),
-                ),
-                LayoutBuilder(
-                  builder: (context, size) => Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      for (final item in const [
-                        (
-                          1,
-                          'My courses',
-                          'Subjects and available lessons',
-                          Icons.auto_stories_outlined,
-                          forest,
-                        ),
-                        (
-                          2,
-                          'Course progress',
-                          'Continue your learning journey',
-                          Icons.trending_up,
-                          blue,
-                        ),
-                        (
-                          7,
-                          "Qur'an tracker",
-                          'Memorisation and learning history',
-                          Icons.menu_book_outlined,
-                          gold,
-                        ),
-                        (
-                          8,
-                          'Academic results',
-                          'Published scores and feedback',
-                          Icons.school_outlined,
-                          blue,
-                        ),
-                      ])
-                        SizedBox(
-                          width: size.maxWidth >= 440
-                              ? (size.maxWidth - 12) / 2
-                              : size.maxWidth,
-                          child: Material(
-                            color: item.$5.withValues(alpha: .07),
-                            borderRadius: BorderRadius.circular(12),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => widget.onOpen(item.$1),
-                              child: Padding(
-                                padding: const EdgeInsets.all(18),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      item.$4,
-                                      color: item.$5,
-                                      size: AfaqDesign.iconSize,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            item.$2,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 5),
-                                          Text(
-                                            item.$3,
-                                            style: const TextStyle(
-                                              color: muted,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const Icon(
-                                      Icons.chevron_right,
-                                      size: AfaqDesign.iconSmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ]),
-            ),
-        second: panel(
-          "Today's classes",
-          sessionList(recordList(result['sessions'])),
-          subtitle: shortDate(result['today']),
-          action: link('Timetable', 5),
+      if (widget.learningLibrary != null)
+        widget.learningLibrary!(schedule)
+      else
+        PanelColumns(
+          first: panel('Ready to learn', link('My courses', 1)),
+          second: schedule,
         ),
-      ),
-      PanelColumns(
-        first: panel(
-          'Subject results',
-          subjects.isEmpty
-              ? const EmptyRecords('No published assessment results yet.')
-              : stack([
-                  for (final subject in subjects.take(5))
-                    detail(
-                      recordText(subject['name']),
-                      '${subject['average']}%',
-                    ),
-                ]),
-          subtitle: 'Published assessments, not a term grade or class rank.',
-          action: link('View results', 8),
-        ),
-        second: panel(
-          'Recent announcements',
-          notices.isEmpty
-              ? const EmptyRecords('No school announcements yet.')
-              : stack([
-                  for (final row in notices.take(3))
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          recordText(row['title']),
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          recordText(row['message']),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: muted),
-                        ),
-                        Text(
-                          shortDate(row['publishAt']),
-                          style: const TextStyle(color: muted, fontSize: 11),
-                        ),
-                      ],
-                    ),
-                ]),
-          action: link('All updates', 4),
-        ),
-      ),
-      panel(
-        'Latest learning report',
-        report.isEmpty
-            ? const EmptyRecords(
-                'Your report will appear after the school publishes it.',
-              )
-            : Wrap(
-                spacing: 16,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  const Icon(Icons.description_outlined, color: gold, size: 36),
-                  Text(
-                    recordText(
-                      recordMap(
-                        recordMap(report['snapshot'])['period'],
-                      )['name'],
-                    ),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  FilledButton.icon(
-                    onPressed: () => showPublishedReport(
-                      context,
-                      report,
-                      widget.load,
-                      '$base/reports/${report['id']}/pdf',
-                    ),
-                    icon: const Icon(Icons.visibility_outlined),
-                    label: const Text('View report'),
-                  ),
-                  ReportPdfButton(
-                    load: widget.load,
-                    path: '$base/reports/${report['id']}/pdf',
-                  ),
-                ],
-              ),
-        action: link('All reports', 9),
-      ),
     ]);
   });
 
@@ -772,30 +664,36 @@ class _LearnerPortalPageState extends State<LearnerPortalPage> {
   Widget quran() => stack([
     panel(
       "Qur'an learning",
-      Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          FilledButton.icon(
-            onPressed: () => showQuranReader(
-              context,
-              widget.load,
-              contentPath: '$base/quran/content',
+      LayoutBuilder(
+        builder: (context, box) => Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: box.maxWidth < 520 ? box.maxWidth : 300,
+              child: QuranReaderButton(
+                label: "Read Qur'an",
+                subtitle: 'Choose a surah to read',
+                onPressed: () => showQuranReader(
+                  context,
+                  widget.load,
+                  contentPath: '$base/quran/content',
+                ),
+              ),
             ),
-            icon: const Icon(Icons.menu_book_outlined),
-            label: const Text("Read Qur'an"),
-          ),
-          OutlinedButton.icon(
-            onPressed: () => widget.onOpen(2),
-            icon: const Icon(Icons.insights_outlined),
-            label: const Text('Other lesson progress'),
-          ),
-          OutlinedButton.icon(
-            onPressed: () => widget.onOpen(8),
-            icon: const Icon(Icons.fact_check_outlined),
-            label: const Text('Teacher assessments'),
-          ),
-        ],
+            OutlinedButton.icon(
+              onPressed: () => widget.onOpen(2),
+              icon: const Icon(Icons.insights_outlined),
+              label: const Text('Other lesson progress'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => widget.onOpen(8),
+              icon: const Icon(Icons.fact_check_outlined),
+              label: const Text('Teacher assessments'),
+            ),
+          ],
+        ),
       ),
       subtitle:
           'Read and practise here. Memorisation below reflects teacher-recorded observations, not reading activity.',

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { authRouter } from "../src/modules/auth/auth.routes";
 import { bootstrapPlatformReviewer } from "../src/modules/platform/platform.bootstrap";
 import { loginPlatform } from "../src/modules/platform/platform.login";
 import { encryptMfaSecret, totpCode } from "../src/modules/platform/platform.mfa";
@@ -37,19 +38,60 @@ describe.skipIf(!enabled)("real isolated platform staging", () => {
   const service = new PlatformGovernanceService(db);
   afterAll(async () => { await db.$disconnect(); });
 
-  it("persists password-only sessions through the unified HTTP boundary", async () => {
+  it.each(['SUPER_ADMIN', 'IT_SECURITY'] as const)('restores and revokes a development browser login for %s', async role => {
     const account = await db.platformAccount.create({ data: {
+      email: `browser-${role.toLowerCase()}@example.test`, fullName: 'Synthetic platform operator',
+      role, status: 'ACTIVE', passwordHash: await bcrypt.hash(password, 4),
+    } });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/auth', authRouter);
+    app.use(errorHandler);
+    const agent = request.agent(app);
+    const headers = { Origin: 'http://127.0.0.1:4000', 'X-MIF-Browser': '1' };
+    try {
+      vi.stubEnv('NODE_ENV', 'development');
+      const login = await agent.post('/api/auth/browser/login').set(headers)
+        .send({ login: account.email, password }).expect(200);
+      expect(login.body.data.user.role).toBe(role);
+      const cookie = (login.get('Set-Cookie') ?? []).find(c => c.startsWith('afaq_company_session='))?.split(';')[0];
+      if (!cookie) throw new Error('Missing platform session cookie');
+      const refresh = () => agent.post('/api/auth/browser/refresh').set(headers);
+      const restored = await refresh().expect(200);
+      expect(restored.body.data.accessToken === login.body.data.accessToken).toBe(true);
+      expect(restored.body.data.scope).toBe('platform');
+      const stored = await db.platformSession.findMany({ where: { accountId: account.id } });
+      expect(stored).toHaveLength(1);
+      expect(stored[0]?.mfaVerifiedAt).toBeNull();
+      vi.stubEnv('NODE_ENV', 'production');
+      await request(app).post('/api/auth/browser/refresh').set(headers).set('Cookie', cookie).expect(401);
+      vi.stubEnv('NODE_ENV', 'development');
+      await agent.post('/api/auth/browser/logout').set(headers).expect(200);
+      await refresh().expect(401);
+      await request(app).post('/api/auth/browser/refresh').set(headers).set('Cookie', cookie).expect(401);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.platformAuditEvent.deleteMany({ where: { actorId: account.id } });
+      await db.platformSession.deleteMany({ where: { accountId: account.id } });
+      await db.platformAccount.delete({ where: { id: account.id } });
+    }
+  });
+
+  it("persists verified MFA sessions through the unified HTTP boundary", async () => {
+    const mfa = randomBytes(20), id = randomBytes(15).toString("hex");
+    const account = await db.platformAccount.create({ data: {
+      id, mfaSecretEncrypted: encryptMfaSecret(mfa, id, key),
       email: 'password-it@example.test', fullName: 'Password IT', role: 'IT_SECURITY', status: 'ACTIVE',
       passwordHash: await bcrypt.hash(password, 4),
     } });
     const app = express(); app.use(express.json());
-    app.post('/login', unifiedLogin(db, signing, createPlatformLoginLimiter(process.env.REDIS_URL!, signing)), (_req, res) => { res.sendStatus(401); });
+    app.post('/login', unifiedLogin(db, signing, key, createPlatformLoginLimiter(process.env.REDIS_URL!, signing)), (_req, res) => { res.sendStatus(401); });
     app.use(errorHandler);
     try {
-      const response = await request(app).post('/login').send({ login: account.email, password }).expect(200);
+      const response = await request(app).post('/login').send({ login: account.email, password, code: code(mfa) }).expect(200);
       const actor = await verifyPlatformAccess(db, response.body.data.accessToken, signing);
       const session = await db.platformSession.findUniqueOrThrow({ where: { id: actor.sessionId } });
-      expect(session.mfaVerifiedAt).toBeNull();
+      expect(session.mfaVerifiedAt).toBeInstanceOf(Date);
       expect((await service.listOwnSessions(actor)).map(row => row.id)).toContain(actor.sessionId);
       await expect(service.overview(actor)).rejects.toMatchObject({ statusCode: 403 });
       await service.logout(actor);
@@ -73,6 +115,7 @@ describe.skipIf(!enabled)("real isolated platform staging", () => {
   }, 20_000);
 
   it("logs in, blocks replay, independently approves, audits and revokes sessions", async () => {
+    const existingSchools = await db.organization.count();
     // Enrollment consumed the current code; simulate arrival of a new time step in this disposable DB only.
     await db.platformAccount.updateMany({ data: { lastMfaStep: -1 } });
     const replayCode = code(firstSecret);
@@ -87,7 +130,7 @@ describe.skipIf(!enabled)("real isolated platform staging", () => {
     await expect(service.reviewApplication(requester, application.id, { decision: "APPROVED", reason: "Verified ownership evidence" }))
       .rejects.toMatchObject({ statusCode: 403 });
     await service.reviewApplication(reviewer, application.id, { decision: "APPROVED", reason: "Verified ownership evidence" });
-    expect(await db.organization.count()).toBe(0);
+    expect(await db.organization.count()).toBe(existingSchools);
     expect(await db.platformAuditEvent.count({ where: { action: "tenant.application.approved" } })).toBe(1);
     await service.logout(requester);
     await expect(verifyPlatformAccess(db, first.accessToken, signing)).rejects.toMatchObject({ statusCode: 401 });

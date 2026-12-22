@@ -25,12 +25,15 @@ class _LoginScreenState extends State<LoginScreen> {
   final formKey = GlobalKey<FormState>();
   final loginController = TextEditingController();
   final passwordController = TextEditingController();
+  final codeController = TextEditingController();
+  bool platformLogin = false;
   bool revealPassword = false;
 
   @override
   void dispose() {
     loginController.dispose();
     passwordController.dispose();
+    codeController.dispose();
     super.dispose();
   }
 
@@ -39,6 +42,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final success = await widget.state.signIn(
       loginController.text,
       passwordController.text,
+      code: platformLogin && codeController.text.isNotEmpty ? codeController.text.trim() : null,
     );
     if (success && mounted) {
       TextInput.finishAutofillContext();
@@ -106,8 +110,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 obscureText: !revealPassword,
                 enableSuggestions: false,
                 autocorrect: false,
-                textInputAction: TextInputAction.done,
-                onFieldSubmitted: (_) => submit(),
+                textInputAction: platformLogin
+                    ? TextInputAction.next
+                    : TextInputAction.done,
+                onFieldSubmitted: platformLogin ? null : (_) => submit(),
                 decoration: InputDecoration(
                   hintText: 'Enter your password',
                   prefixIcon: const Icon(
@@ -130,6 +136,40 @@ class _LoginScreenState extends State<LoginScreen> {
                     value?.isEmpty ?? true ? 'Enter your password.' : null,
               ),
             ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.security_outlined),
+                onPressed: widget.state.busy
+                    ? null
+                    : () => setState(() {
+                        platformLogin = !platformLogin;
+                        codeController.clear();
+                      }),
+                label: Text(
+                  platformLogin
+                      ? 'Back to school sign-in'
+                      : 'Platform staff sign-in',
+                ),
+              ),
+            ),
+            if (platformLogin)
+              TextFormField(
+                controller: codeController,
+                decoration: const InputDecoration(
+                  labelText: 'Authenticator code',
+                  helperText: 'Required in production. Leave blank for development.',
+                ),
+                autofillHints: const [AutofillHints.oneTimeCode],
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(6),
+                ],
+                validator: (v) =>
+                    (v ?? '').isEmpty || v?.length == 6 ? null : 'Enter your six-digit code.',
+                onFieldSubmitted: (_) => submit(),
+              ),
             const SizedBox(height: 6),
             Align(
               alignment: Alignment.centerRight,
@@ -159,6 +199,11 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 24),
             const Divider(color: publicBorder, height: 1),
+            TextButton.icon(
+              onPressed: widget.state.busy ? null : () => widget.onNavigate('/activate-learner'),
+              icon: const Icon(Icons.school_outlined),
+              label: const Text('Activate school account'),
+            ),
             const SizedBox(height: 14),
             Wrap(
               alignment: WrapAlignment.center,

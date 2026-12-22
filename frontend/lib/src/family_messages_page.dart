@@ -2,8 +2,11 @@ import 'design_tokens.dart';
 import 'package:flutter/material.dart';
 import 'admin_forms.dart';
 import 'api_client.dart';
+import 'automatic_data_updates.dart';
 import 'dashboard_components.dart';
 import 'foundation_ui.dart';
+import 'parent_section.dart';
+import 'section_heading_band.dart';
 import 'teacher_ui.dart';
 
 class FamilyMessagesPage extends StatefulWidget {
@@ -13,12 +16,18 @@ class FamilyMessagesPage extends StatefulWidget {
     required this.submit,
     required this.userId,
     this.teacherMode = false,
+    this.initialChildId,
+    this.initialThreadId,
+    this.onParentOpen,
     this.refreshToken = 0,
   });
   final PageLoader load;
   final PageSubmitter submit;
   final String userId;
   final bool teacherMode;
+  final String? initialChildId;
+  final String? initialThreadId;
+  final void Function(int, String?)? onParentOpen;
   final int refreshToken;
   @override
   State<FamilyMessagesPage> createState() => FamilyMessagesPageState();
@@ -28,14 +37,88 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
   static const base = '/api/family-messages';
   final composer = TextEditingController();
   final searchController = TextEditingController();
+  final teacherPhoneStart = GlobalKey();
+  final teacherInboxStart = GlobalKey();
   String search = '';
   String? selectedId, before, error, readError;
   Future<dynamic>? history;
+  late final AutomaticDataUpdates conversationUpdates;
+  Future<dynamic>? displayedHistory;
+  AsyncSnapshot<dynamic>? backgroundHistory;
+  bool delayedUpdates = false;
   Map<String, dynamic>? pending;
   int inboxPage = 1, inboxRefresh = 0;
+  bool familyWroteLast = false;
   bool sending = false, opening = false;
   String? scheduledRead;
+  String? confirmedRead;
   String? templateName;
+  bool offeredInitialThread = false;
+  bool _compactInbox = false;
+  bool _openedFromMessages = false;
+
+  // A thread opened directly from Attendance or Dashboard has no inbox visit to pop.
+  bool get hasInboxBackStep =>
+      _compactInbox && _openedFromMessages && selectedId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    conversationUpdates = AutomaticDataUpdates(
+      canUpdate: () => canCheckReplies,
+      update: checkReplies,
+    );
+    if (!widget.teacherMode && widget.initialThreadId != null) {
+      selectedId = widget.initialThreadId;
+      offeredInitialThread = true;
+      reloadHistory();
+    }
+  }
+
+  bool get canCheckReplies =>
+      mounted &&
+      selectedId != null &&
+      before == null &&
+      history != null &&
+      identical(displayedHistory, history) &&
+      !sending &&
+      !opening &&
+      (WidgetsBinding.instance.lifecycleState == null ||
+          WidgetsBinding.instance.lifecycleState ==
+              AppLifecycleState.resumed) &&
+      ModalRoute.of(context)?.isCurrent != false;
+
+  Future<void> checkReplies() async {
+    final id = selectedId, request = history;
+    bool stillCurrent() =>
+        canCheckReplies && selectedId == id && identical(history, request);
+    try {
+      final result = recordMap(await widget.load(historyPath(id!)));
+      if (!stillCurrent() || '${result['id']}' != id) return;
+      setState(() {
+        backgroundHistory = AsyncSnapshot.withData(
+          ConnectionState.done,
+          result,
+        );
+        delayedUpdates = false;
+      });
+    } catch (e, stack) {
+      if (!stillCurrent()) return;
+      if (e is ApiException && [401, 403, 404, 409].contains(e.statusCode)) {
+        setState(() {
+          backgroundHistory = AsyncSnapshot.withError(
+            ConnectionState.done,
+            e,
+            stack,
+          );
+          displayedHistory = null;
+          inboxRefresh++;
+        });
+      } else if (!delayedUpdates) {
+        setState(() => delayedUpdates = true);
+      }
+    }
+  }
 
   static const templates = [
     (
@@ -91,6 +174,7 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
 
   @override
   void dispose() {
+    conversationUpdates.dispose();
     composer.dispose();
     searchController.dispose();
     super.dispose();
@@ -115,7 +199,7 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
         content: Text(
           pending == null
               ? 'Your unsent draft will be discarded.'
-              : 'Delivery has not been confirmed. The message may have reached the server. Refresh this conversation before composing it again.',
+              : 'This message may already be saved. Leaving clears the draft on this device; it does not remove a saved message.',
         ),
         actions: [
           TextButton(
@@ -140,25 +224,52 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
     return leave == true;
   }
 
+  String historyPath(String id, {String? olderThan}) {
+    final query = {
+      if (olderThan != null) 'before': olderThan,
+      if (pending != null) 'confirmSend': '${pending!['clientId']}',
+    };
+    return Uri(
+      path: '$base/conversations/$id',
+      queryParameters: query.isEmpty ? null : query,
+    ).toString();
+  }
+
   void reloadHistory({String? olderThan}) {
+    displayedHistory = null;
+    backgroundHistory = null;
+    delayedUpdates = false;
     before = olderThan;
     scheduledRead = null;
+    confirmedRead = null;
     readError = null;
     history = Future.sync(
-      () => widget.load(
-        '$base/conversations/$selectedId${before == null ? '' : '?before=$before'}',
-      ),
+      () => widget.load(historyPath(selectedId!, olderThan: olderThan)),
     );
     // Observe immediate errors until the next frame attaches the error view.
     history!.ignore();
   }
 
-  Future<void> selectThread(String id) async {
+  Future<void> selectThread(String id, {bool fromInbox = true}) async {
     if (selectedId == id || !await confirmLeave() || !mounted) return;
     setState(() {
+      if (backgroundHistory != null) inboxRefresh++;
       selectedId = id;
+      _openedFromMessages = fromInbox;
       error = null;
       reloadHistory();
+    });
+    revealTeacherPhoneStart();
+  }
+
+  void revealTeacherPhoneStart() {
+    if (!widget.teacherMode) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final anchor =
+          (selectedId == null ? teacherInboxStart : teacherPhoneStart)
+              .currentContext;
+      if (anchor != null) Scrollable.ensureVisible(anchor);
     });
   }
 
@@ -185,9 +296,14 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
       if (!mounted) return;
       setState(() {
         selectedId = '${result['id']}';
+        _openedFromMessages = true;
+        inboxPage = 1;
+        search = '';
+        searchController.clear();
         inboxRefresh++;
         reloadHistory();
       });
+      revealTeacherPhoneStart();
     } catch (_) {
       if (mounted) {
         setState(
@@ -221,6 +337,7 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
         pending = null;
         composer.clear();
         templateName = null;
+        if (familyWroteLast) inboxPage = 1;
         inboxRefresh++;
         reloadHistory();
       });
@@ -233,12 +350,47 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
               'The message was not accepted. Check its length and try again.';
         } else {
           error =
-              'Delivery not confirmed. Keep this page open and retry the same message. If access changed, contact the office.';
+              'Delivery not confirmed. Choose Check delivery to check without sending again.';
         }
       });
     } finally {
       if (mounted) setState(() => sending = false);
     }
+  }
+
+  void reconcileSend(Map<String, dynamic> result) {
+    final attempt = pending, receipt = recordMap(result['sendReceipt']);
+    final threadId = selectedId;
+    if (sending ||
+        attempt == null ||
+        '${result['id']}' != threadId ||
+        receipt['clientId'] != attempt['clientId'] ||
+        receipt['body'] != attempt['body']) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          sending ||
+          selectedId != threadId ||
+          !identical(attempt, pending)) {
+        return;
+      }
+      setState(() {
+        pending = null;
+        composer.clear();
+        templateName = null;
+        error = null;
+        if (familyWroteLast) inboxPage = 1;
+        inboxRefresh++;
+      });
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Message confirmed. It was already saved in this conversation.',
+          ),
+        ),
+      );
+    });
   }
 
   void acknowledgeVisible(Map<String, dynamic> result) {
@@ -260,8 +412,10 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
         });
         if (mounted && selectedId == id && scheduledRead == key) {
           setState(() {
+            confirmedRead = key;
             readError = null;
-            inboxRefresh++;
+            // The teacher inbox is a sibling, so reloading it preserves the editor.
+            if (widget.teacherMode || backgroundHistory == null) inboxRefresh++;
           });
         }
       } catch (_) {
@@ -286,108 +440,17 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
   );
 
   @override
-  Widget build(BuildContext context) => widget.teacherMode
-      ? teacherWorkspace()
-      : Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                FilledButton.icon(
-                  onPressed: sending || opening ? null : newConversation,
-                  icon: const Icon(
-                    Icons.edit_outlined,
-                    size: AfaqDesign.iconSmall,
-                  ),
-                  label: Text(opening ? 'Opening...' : 'New message'),
-                ),
-                refreshButton(),
-                if (selectedId != null)
-                  OutlinedButton(
-                    onPressed: sending || opening
-                        ? null
-                        : () async {
-                            if (await confirmLeave() && mounted) {
-                              setState(() {
-                                selectedId = null;
-                                history = null;
-                              });
-                            }
-                          },
-                    child: const Text('Close conversation'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            if (error != null) ...[
-              TeacherNotice(error!, warning: true),
-              const SizedBox(height: 16),
-            ],
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final narrow = constraints.maxWidth < 800;
-                final chat = selectedId == null
-                    ? const SurfacePanel(
-                        child: EmptyRecords(
-                          'Select a conversation or start a new message.',
-                        ),
-                      )
-                    : PageResult(
-                        key: ValueKey('$selectedId-$before'),
-                        future: history!,
-                        onRetry: () => setState(() => reloadHistory()),
-                        builder: (value) {
-                          final result = recordMap(value);
-                          acknowledgeVisible(result);
-                          final conversation = chatPanel(result, narrow);
-                          if (constraints.maxWidth < 1150) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                conversation,
-                                const SizedBox(height: 16),
-                                contextPanel(result),
-                              ],
-                            );
-                          }
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: conversation),
-                              const SizedBox(width: 16),
-                              SizedBox(width: 245, child: contextPanel(result)),
-                            ],
-                          );
-                        },
-                      );
-                if (narrow) return selectedId == null ? inbox() : chat;
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(width: 270, child: inbox()),
-                    const SizedBox(width: 16),
-                    Expanded(child: chat),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 18),
-            const TeacherNotice(
-              'Private in-app communication only. SMS, WhatsApp and attachments are not sent here. Refresh to check for new messages; drafts are not stored offline.',
-            ),
-          ],
-        );
+  Widget build(BuildContext context) =>
+      widget.teacherMode ? teacherWorkspace() : parentWorkspace();
 
-  Widget teacherWorkspace() => Column(
+  Widget parentWorkspace() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 20,
-        runSpacing: 16,
+        runSpacing: 12,
         children: [
           const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -396,164 +459,572 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
                 'Messages',
                 style: TextStyle(
                   fontSize: 30,
-                  fontWeight: FontWeight.w800,
                   color: ink,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              SizedBox(height: 6),
               Text(
-                'Stay connected with your students\' families.',
+                "Message your child's class teachers.",
                 style: TextStyle(color: muted, fontSize: 16),
               ),
             ],
           ),
-          FilledButton.icon(
-            onPressed: sending || opening ? null : newConversation,
-            icon: const Icon(Icons.edit_outlined),
-            label: Text(opening ? 'Opening...' : 'New message'),
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilledButton.icon(
+                onPressed: sending || opening ? null : newConversation,
+                icon: const Icon(Icons.edit_outlined),
+                label: Text(opening ? 'Opening...' : 'New message'),
+              ),
+              refreshButton(),
+              const Text(
+                'Open conversations check for replies automatically.',
+                style: TextStyle(color: muted),
+              ),
+            ],
           ),
         ],
       ),
-      const SizedBox(height: 24),
-      if (error != null) ...[
-        TeacherNotice(error!, warning: true),
-        const SizedBox(height: 16),
-      ],
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final compose = selectedId == null
-              ? SurfacePanel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const PanelHeading('Compose message'),
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: TeacherTag('In-app message', color: blue),
-                      ),
-                      const SizedBox(height: 20),
-                      OutlinedButton.icon(
-                        onPressed: opening ? null : newConversation,
-                        icon: const Icon(Icons.people_outline),
-                        label: const Text('Select parent and student'),
-                      ),
-                      const SizedBox(height: 16),
-                      messageComposer(),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Choose a verified parent before sending. Your draft stays here while you select.',
-                        style: TextStyle(color: muted, height: 1.5),
-                      ),
-                    ],
+      const SizedBox(height: 18),
+      if (error != null) TeacherNotice(error!, warning: true),
+      TeacherData(
+        load: widget.load,
+        path:
+            '$base/conversations?page=$inboxPage&search=${Uri.encodeQueryComponent(search)}',
+        refreshToken: inboxRefresh,
+        builder: (raw) {
+          final inbox = recordMap(raw), items = recordList(inbox['items']);
+          return LayoutBuilder(
+            builder: (context, box) {
+              final narrow =
+                  box.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
+                  800;
+              _compactInbox = narrow;
+              if (!narrow &&
+                  !offeredInitialThread &&
+                  selectedId == null &&
+                  search.isEmpty &&
+                  inboxPage == 1) {
+                offeredInitialThread = true;
+                final first = items
+                    .where(
+                      (row) =>
+                          widget.initialChildId == null ||
+                          '${recordMap(row['student'])['id']}' ==
+                              widget.initialChildId,
+                    )
+                    .firstOrNull;
+                if (first != null) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted &&
+                        selectedId == null &&
+                        !opening &&
+                        composer.text.isEmpty) {
+                      selectThread('${first['id']}', fromInbox: false);
+                    }
+                  });
+                }
+              }
+              return conversationView((thread, failed) {
+                final student = recordMap(thread?['student']);
+                final total =
+                    thread?['totalMessages'] ??
+                    (thread != null &&
+                            thread['hasOlder'] != true &&
+                            before == null
+                        ? recordList(thread['messages']).length
+                        : null);
+                final metrics = [
+                  (
+                    'Conversations',
+                    '${items.length}',
+                    'On this page',
+                    Icons.chat_bubble_outline,
+                    blue,
                   ),
-                )
-              : PageResult(
-                  key: ValueKey('$selectedId-$before'),
-                  future: history!,
-                  onRetry: () => setState(() => reloadHistory()),
-                  builder: (value) {
-                    final result = recordMap(value);
-                    acknowledgeVisible(result);
-                    return chatPanel(result, false);
-                  },
-                );
-          final side = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SurfacePanel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  (
+                    'Messages',
+                    total?.toString() ?? '—',
+                    'In selected conversation',
+                    Icons.chat_outlined,
+                    forest,
+                  ),
+                  (
+                    'Child',
+                    recordText(student['fullName'], 'Not selected'),
+                    'Conversation context',
+                    Icons.person_outline,
+                    lavender,
+                  ),
+                  (
+                    'Channel',
+                    'In-app',
+                    'Text messages only',
+                    Icons.lock_outline,
+                    gold,
+                  ),
+                ];
+                final cols = box.maxWidth >= 950
+                    ? 4
+                    : box.maxWidth >= 530
+                    ? 2
+                    : 1;
+                final summary = Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
                   children: [
-                    const PanelHeading(
-                      'Message templates',
-                      subtitle: 'Choose a starting point, then personalise it.',
-                    ),
-                    for (var i = 0; i < templates.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Material(
-                          color: templateName == templates[i].$1
-                              ? const Color(0xFFFFF3D8)
-                              : const Color(0xFFF2F6FB),
-                          borderRadius: BorderRadius.circular(12),
-                          child: ListTile(
-                            leading: const Icon(
-                              Icons.description_outlined,
-                              color: gold,
-                            ),
-                            title: Text(
-                              templates[i].$1,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: sending || opening || pending != null
-                                ? null
-                                : () => useTemplate(i),
-                          ),
+                    for (final m in metrics)
+                      SizedBox(
+                        width: (box.maxWidth - 12 * (cols - 1)) / cols,
+                        child: DashboardMetric(
+                          label: m.$1,
+                          value: m.$2,
+                          note: m.$3,
+                          icon: m.$4,
+                          accent: m.$5,
+                          dense: true,
+                          labelFirst: true,
                         ),
                       ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              const SurfacePanel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                );
+                final list = parentInbox([
+                  for (final item in items)
+                    if (backgroundHistory?.hasData == true &&
+                        thread != null &&
+                        '${item['id']}' == selectedId)
+                      {
+                        ...item,
+                        'latestMessage': recordList(
+                          thread['messages'],
+                        ).lastOrNull,
+                        if (confirmedRead ==
+                            '$selectedId:${recordList(thread['messages']).lastOrNull?['id']}')
+                          'unread': 0,
+                      }
+                    else
+                      item,
+                ], recordNumber(recordMap(inbox['meta'])['totalPages']).toInt());
+                final chat = selectedId == null
+                    ? const SurfacePanel(
+                        child: EmptyRecords(
+                          'Select a conversation or start a new message.',
+                        ),
+                      )
+                    : conversationPanel(thread, failed, narrow);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Icon(Icons.verified_user_outlined, color: forest, size: 32),
-                    SizedBox(height: 12),
-                    Text(
-                      'Verified families',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: ink,
+                    if (!narrow) ...[summary, const SizedBox(height: 18)],
+                    if (narrow)
+                      selectedId == null ? list : chat
+                    else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 31, child: list),
+                          const SizedBox(width: 12),
+                          Expanded(flex: 69, child: chat),
+                        ],
                       ),
+                    const SizedBox(height: 16),
+                    if (narrow)
+                      ExpansionTile(
+                        key: const PageStorageKey('family-message-summary'),
+                        title: const Text('Conversation summary'),
+                        children: [summary],
+                      ),
+                    const TeacherNotice(
+                      'In-app messaging only. SMS, WhatsApp and attachments are not supported.',
                     ),
-                    SizedBox(height: 8),
-                    Text(
-                      'Only verified parents of students in your assigned classes. Each parent has a separate private conversation.',
-                      style: TextStyle(color: muted, height: 1.6),
-                    ),
-                    SizedBox(height: 12),
-                    Text(
-                      'Sent means saved in Afaq. Read means the recipient opened the messages.',
-                      style: TextStyle(color: muted, height: 1.6),
-                    ),
+                    if (widget.onParentOpen != null)
+                      Wrap(
+                        spacing: 12,
+                        children: [
+                          for (final link in [
+                            (6, 'Support', Icons.headset_mic_outlined),
+                            (4, 'School updates', Icons.campaign_outlined),
+                          ])
+                            TextButton.icon(
+                              onPressed: sending || opening
+                                  ? null
+                                  : () => widget.onParentOpen!(
+                                      link.$1,
+                                      student['id']?.toString() ??
+                                          widget.initialChildId,
+                                    ),
+                              icon: Icon(link.$3),
+                              label: Text(link.$2),
+                            ),
+                        ],
+                      ),
                   ],
-                ),
-              ),
-            ],
-          );
-          if (constraints.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
-              1000) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [compose, const SizedBox(height: 20), side],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 2, child: compose),
-              const SizedBox(width: 20),
-              Expanded(child: side),
-            ],
+                );
+              });
+            },
           );
         },
       ),
-      const SizedBox(height: 24),
-      inbox(),
-      const SizedBox(height: 12),
-      Align(alignment: Alignment.centerLeft, child: refreshButton()),
-      const SizedBox(height: 12),
-      const Text(
-        'In-app messages only. Drafts remain on this page; they are not saved offline.',
-        style: TextStyle(color: muted, height: 1.5),
-      ),
     ],
+  );
+
+  Future<void> closeThread() async {
+    if (await confirmLeave() && mounted) {
+      setState(() {
+        if (backgroundHistory != null) inboxRefresh++;
+        displayedHistory = null;
+        backgroundHistory = null;
+        delayedUpdates = false;
+        selectedId = null;
+        _openedFromMessages = false;
+        history = null;
+        offeredInitialThread = true;
+      });
+      revealTeacherPhoneStart();
+    }
+  }
+
+  Widget parentInbox(
+    List<Map<String, dynamic>> items,
+    int pages,
+  ) => FamilySection(
+    title: 'Inbox',
+    action: TeacherTag('${items.length}', color: gold),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        inboxSearch(),
+        const SizedBox(height: 12),
+        if (items.isEmpty)
+          EmptyRecords(
+            search.isEmpty
+                ? 'No conversations found. Start a message with an authorised contact.'
+                : 'No conversations match your search.',
+          ),
+        for (final item in items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
+              color: selectedId == '${item['id']}'
+                  ? const Color(0xfffff2d8)
+                  : paper,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: selectedId == '${item['id']}' ? gold : line,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                selected: selectedId == '${item['id']}',
+                enabled: !sending && !opening,
+                leading: CircleAvatar(
+                  backgroundColor: gold.withValues(alpha: .16),
+                  child: Text(
+                    _initials(
+                      recordText(recordMap(item['contact'])['fullName']),
+                    ),
+                  ),
+                ),
+                title: Text(
+                  recordText(recordMap(item['contact'])['fullName']),
+                  style: const TextStyle(
+                    color: ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(recordText(recordMap(item['student'])['fullName'])),
+                    Text(
+                      recordText(
+                        recordMap(item['latestMessage'])['body'],
+                        'No messages yet',
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (recordNumber(item['unread']) > 0)
+                      TeacherTag("${item['unread']} unread", color: gold),
+                  ],
+                ),
+                onTap: () => selectThread('${item['id']}'),
+              ),
+            ),
+          ),
+        Center(
+          child: _MessagePagination(
+            page: inboxPage,
+            totalPages: pages,
+            onPage: (page) => setState(() => inboxPage = page),
+          ),
+        ),
+        const Divider(color: line),
+        const Text(
+          'Current class teachers of your linked children.',
+          style: TextStyle(color: muted),
+        ),
+      ],
+    ),
+  );
+
+  String _initials(String name) => name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((s) => s.isNotEmpty)
+      .take(2)
+      .map((s) => s.characters.first)
+      .join()
+      .toUpperCase();
+
+  Widget conversationView(
+    Widget Function(Map<String, dynamic>?, bool) builder,
+  ) => FutureBuilder<dynamic>(
+    future: history,
+    builder: (context, initial) {
+      final snapshot = backgroundHistory ?? initial;
+      final done = snapshot.connectionState == ConnectionState.done;
+      final thread = selectedId != null && done && snapshot.hasData
+          ? recordMap(snapshot.data)
+          : null;
+      displayedHistory = thread != null ? history : null;
+      if (thread != null) {
+        reconcileSend(thread);
+        acknowledgeVisible(thread);
+      }
+      return builder(thread, done && snapshot.hasError);
+    },
+  );
+
+  Widget conversationPanel(
+    Map<String, dynamic>? thread,
+    bool failed,
+    bool narrow,
+  ) {
+    if (thread != null) return chatPanel(thread, narrow);
+    if (!failed) return const Center(child: CircularProgressIndicator());
+    return SurfacePanel(
+      child: Column(
+        children: [
+          const Text('This conversation could not be loaded.'),
+          OutlinedButton(
+            onPressed: () => setState(() => reloadHistory()),
+            child: const Text('Try again'),
+          ),
+          if (narrow)
+            TextButton(
+              onPressed: closeThread,
+              child: const Text('Back to inbox'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget teacherWorkspace() => LayoutBuilder(
+    builder: (context, box) {
+      final narrow =
+          box.maxWidth / MediaQuery.textScalerOf(context).scale(1) < 800;
+      _compactInbox = narrow;
+      final inboxFirst = narrow && selectedId == null;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 20,
+            runSpacing: 16,
+            children: [
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  WorkspacePageTitle('Parent Communication'),
+                  Text(
+                    'Stay connected with your students\' families.',
+                    style: TextStyle(color: muted, fontSize: 16),
+                  ),
+                ],
+              ),
+              FilledButton.icon(
+                onPressed: sending || opening ? null : newConversation,
+                icon: const Icon(Icons.edit_outlined),
+                label: Text(opening ? 'Opening...' : 'New message'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          if (error != null) ...[
+            TeacherNotice(error!, warning: true),
+            const SizedBox(height: 16),
+          ],
+          if (inboxFirst) ...[
+            KeyedSubtree(key: teacherInboxStart, child: inbox()),
+            const SizedBox(height: 18),
+          ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compose = selectedId == null
+                  ? SurfacePanel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SectionHeadingBand('Compose message'),
+                          const Align(
+                            alignment: Alignment.centerLeft,
+                            child: TeacherTag('In-app message', color: blue),
+                          ),
+                          const SizedBox(height: 20),
+                          OutlinedButton.icon(
+                            onPressed: opening ? null : newConversation,
+                            icon: const Icon(Icons.people_outline),
+                            label: const Text('Select parent and student'),
+                          ),
+                          const SizedBox(height: 16),
+                          messageComposer(),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Choose a verified parent before sending. Your draft stays here while you select.',
+                            style: TextStyle(color: muted, height: 1.5),
+                          ),
+                        ],
+                      ),
+                    )
+                  : conversationView(
+                      (thread, failed) =>
+                          conversationPanel(thread, failed, narrow),
+                    );
+              final side = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SurfacePanel(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SectionHeadingBand(
+                          'Message templates',
+                          subtitle:
+                              'Choose a starting point, then personalise it.',
+                        ),
+                        for (var i = 0; i < templates.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Material(
+                              color: templateName == templates[i].$1
+                                  ? const Color(0xFFFFF3D8)
+                                  : const Color(0xFFF2F6FB),
+                              borderRadius: BorderRadius.circular(12),
+                              child: ListTile(
+                                leading: const Icon(
+                                  Icons.description_outlined,
+                                  color: gold,
+                                ),
+                                title: Text(
+                                  templates[i].$1,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: sending || opening || pending != null
+                                    ? null
+                                    : () => useTemplate(i),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const SurfacePanel(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SectionHeadingBand('Verified families'),
+                        Text(
+                          'Only verified parents of students in your assigned classes. Each parent has a separate private conversation.',
+                          style: TextStyle(color: muted, height: 1.6),
+                        ),
+                        SizedBox(height: 12),
+                        Text(
+                          'Sent means saved in Afaq. Read means the recipient opened the messages.',
+                          style: TextStyle(color: muted, height: 1.6),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              if (constraints.maxWidth /
+                      MediaQuery.textScalerOf(context).scale(1) <
+                  1000) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (narrow && selectedId != null)
+                      KeyedSubtree(key: teacherPhoneStart, child: compose)
+                    else
+                      compose,
+                    const SizedBox(height: 20),
+                    side,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 2, child: compose),
+                  const SizedBox(width: 20),
+                  Expanded(child: side),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 24),
+          if (!narrow) inbox(),
+          const SizedBox(height: 12),
+          Align(alignment: Alignment.centerLeft, child: refreshButton()),
+          const SizedBox(height: 12),
+          const Text(
+            'In-app messages only. Drafts remain on this page; they are not saved offline.',
+            style: TextStyle(color: muted, height: 1.5),
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget inboxSearch() => TextField(
+    controller: searchController,
+    decoration: InputDecoration(
+      hintText: widget.teacherMode
+          ? 'Search name or child...'
+          : 'Search teacher or child',
+      prefixIcon: const Icon(Icons.search),
+      suffixIcon: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: searchController,
+        builder: (context, value, _) => value.text.isEmpty
+            ? const SizedBox.shrink()
+            : IconButton(
+                tooltip: 'Clear search',
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() {
+                  searchController.clear();
+                  search = '';
+                  inboxPage = 1;
+                }),
+              ),
+      ),
+    ),
+    textInputAction: TextInputAction.search,
+    onSubmitted: (value) => setState(() {
+      search = value.trim();
+      inboxPage = 1;
+    }),
   );
 
   Widget inbox() => SurfacePanel(
@@ -561,38 +1032,32 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PanelHeading(widget.teacherMode ? 'Recent communications' : 'Inbox'),
-        TextField(
-          controller: searchController,
-          decoration: InputDecoration(
-            hintText: 'Search name or child...',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: ValueListenableBuilder<TextEditingValue>(
-              valueListenable: searchController,
-              builder: (context, value, _) => value.text.isEmpty
-                  ? const SizedBox.shrink()
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.close),
-                      onPressed: () => setState(() {
-                        searchController.clear();
-                        search = '';
-                        inboxPage = 1;
-                      }),
-                    ),
+        if (widget.teacherMode)
+          const SectionHeadingBand('Recent communications')
+        else
+          const PanelHeading('Inbox'),
+        inboxSearch(),
+        if (widget.teacherMode) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilterChip(
+              label: const Text('Family wrote last'),
+              tooltip:
+                  'Include read and unread conversations where the parent sent the latest message.',
+              selected: familyWroteLast,
+              onSelected: (value) => setState(() {
+                familyWroteLast = value;
+                inboxPage = 1;
+              }),
             ),
           ),
-          textInputAction: TextInputAction.search,
-          onSubmitted: (value) => setState(() {
-            search = value.trim();
-            inboxPage = 1;
-          }),
-        ),
+        ],
         const SizedBox(height: 16),
         TeacherData(
           load: widget.load,
           path:
-              '$base/conversations?page=$inboxPage&search=${Uri.encodeQueryComponent(search)}',
+              '$base/conversations?page=$inboxPage&search=${Uri.encodeQueryComponent(search)}${familyWroteLast ? '&lastSender=family' : ''}',
           refreshToken: inboxRefresh,
           builder: (value) {
             final result = recordMap(value),
@@ -619,8 +1084,12 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
                   const SizedBox(height: 16),
                 ],
                 if (items.isEmpty)
-                  const EmptyRecords(
-                    'No conversations found. Start a message with an authorised contact.',
+                  EmptyRecords(
+                    familyWroteLast
+                        ? search.isEmpty
+                              ? 'No conversations where the family wrote last.'
+                              : 'No matching families. Try another name or turn off the filter.'
+                        : 'No conversations found. Start a message with an authorised contact.',
                   ),
                 for (final item in items)
                   Padding(
@@ -745,38 +1214,48 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
-                onPressed: () async {
-                  if (await confirmLeave() && mounted) {
-                    setState(() {
-                      selectedId = null;
-                      history = null;
-                    });
-                  }
-                },
+                onPressed: closeThread,
                 icon: const Icon(Icons.arrow_back),
                 label: const Text('Back to inbox'),
               ),
             ),
-          StudentIdentity(
-            recordMap(result['contact']),
-            subtitle:
-                '${widget.teacherMode ? 'Parent of' : 'Teacher for'} ${recordMap(result['student'])['fullName']}',
-          ),
+          if (widget.teacherMode)
+            StudentIdentity(
+              recordMap(result['contact']),
+              subtitle: "Parent of ${recordMap(result['student'])['fullName']}",
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: const BoxDecoration(
+                color: Color(0xffedf3fb),
+                border: Border(left: BorderSide(color: gold, width: 5)),
+                borderRadius: BorderRadius.all(Radius.circular(8)),
+              ),
+              child: StudentIdentity(
+                recordMap(result['contact']),
+                subtitle: "About ${recordMap(result['student'])['fullName']}",
+              ),
+            ),
           if (widget.teacherMode) ...[
-            const SizedBox(height: 20),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: TeacherTag('In-app message', color: blue),
-            ),
+            if (!narrow) ...[
+              const SizedBox(height: 20),
+              messageComposer(
+                recipient: recordText(recordMap(result['contact'])['fullName']),
+              ),
+            ],
             const SizedBox(height: 16),
-            messageComposer(
-              recipient: recordText(recordMap(result['contact'])['fullName']),
+            SectionHeadingBand(
+              'Conversation history',
+              subtitle: before == null
+                  ? 'Latest messages update automatically.'
+                  : 'Viewing older messages.',
             ),
-            const SizedBox(height: 24),
-            const PanelHeading('Conversation history'),
           ],
-          const SizedBox(height: 16),
-          const Divider(color: line),
+          if (!widget.teacherMode) ...[
+            const SizedBox(height: 16),
+            const Divider(color: line),
+          ],
           Wrap(
             spacing: 10,
             runSpacing: 6,
@@ -802,17 +1281,49 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
             ],
           ),
           SizedBox(
-            height: narrow ? 370 : 460,
+            height: narrow && widget.teacherMode
+                ? (messages.isEmpty
+                      ? 80
+                      : (MediaQuery.sizeOf(context).height * .36)
+                            .clamp(180.0, 320.0)
+                            .toDouble())
+                : widget.teacherMode
+                ? 460
+                : narrow
+                ? 260
+                : 285,
             child: messages.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Start your conversation.',
-                      style: TextStyle(color: muted),
-                    ),
-                  )
+                ? widget.teacherMode
+                      ? const Center(
+                          child: Text(
+                            'Start your conversation.',
+                            style: TextStyle(color: muted),
+                          ),
+                        )
+                      : Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.forum_outlined,
+                                size: 56,
+                                color: muted,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'No messages yet',
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              Text(
+                                "Start a conversation about ${recordMap(result['student'])['fullName']}.",
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        )
                 : ListView(
                     primary: false,
-                    key: ValueKey('messages-$selectedId-$before'),
+                    key: PageStorageKey('messages-$selectedId-$before'),
                     reverse: true,
                     children: [
                       for (final message in messages.reversed)
@@ -828,8 +1339,13 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
                 style: const TextStyle(color: gold, fontSize: 12),
               ),
             ),
+          if (delayedUpdates)
+            const Text('Could not check for replies. Retrying automatically.'),
           const Divider(color: line),
-          if (!widget.teacherMode) messageComposer(),
+          if (!widget.teacherMode || narrow)
+            messageComposer(
+              recipient: recordText(recordMap(result['contact'])['fullName']),
+            ),
         ],
       ),
     );
@@ -842,18 +1358,25 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
         key: const ValueKey('message-composer'),
         controller: composer,
         readOnly: sending || pending != null,
-        minLines: widget.teacherMode ? 4 : 1,
+        minLines: widget.teacherMode ? 4 : 3,
         maxLines: widget.teacherMode ? 7 : 4,
         maxLength: 2000,
         decoration: InputDecoration(
           hintText: pending == null
               ? 'Write a message...'
               : 'Retry to confirm this message',
-          labelText: 'Message',
+          labelText: !widget.teacherMode && recipient != null
+              ? 'Message to $recipient'
+              : 'Message',
           alignLabelWithHint: true,
         ),
       ),
-      if (recipient != null)
+      if (!widget.teacherMode)
+        const Text(
+          'Drafts are not stored offline.',
+          style: TextStyle(color: muted),
+        ),
+      if (widget.teacherMode && recipient != null)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Text(
@@ -868,6 +1391,12 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
           spacing: 12,
           runSpacing: 8,
           children: [
+            if (pending != null && !sending)
+              OutlinedButton.icon(
+                onPressed: () => setState(() => reloadHistory()),
+                icon: const Icon(Icons.sync),
+                label: const Text('Check delivery'),
+              ),
             if (widget.teacherMode && value.text.isNotEmpty && pending == null)
               TextButton.icon(
                 onPressed: sending
@@ -940,7 +1469,7 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
                           ? ' | Read'
                           : ' | Sent'
                     : ''}',
-                style: const TextStyle(color: muted, fontSize: 10),
+                style: const TextStyle(color: muted, fontSize: 13),
               ),
             ],
           ),
@@ -948,38 +1477,6 @@ class FamilyMessagesPageState extends State<FamilyMessagesPage> {
       ),
     );
   }
-
-  Widget contextPanel(Map<String, dynamic> result) => SurfacePanel(
-    padding: const EdgeInsets.all(18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const PanelHeading('Student context'),
-        StudentIdentity(recordMap(result['student'])),
-        const SizedBox(height: 18),
-        Text(
-          recordText(
-            recordMap(recordMap(result['student'])['currentClass'])['name'],
-          ),
-          style: const TextStyle(color: muted),
-        ),
-        const SizedBox(height: 20),
-        const Divider(color: line),
-        const SizedBox(height: 12),
-        const Icon(Icons.lock_outline, color: gold),
-        const SizedBox(height: 12),
-        const Text(
-          'This conversation is private to this guardian and the assigned teacher. Other guardians have separate conversations.',
-          style: TextStyle(color: muted, height: 1.6, fontSize: 12),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'For urgent matters, contact the school office directly.',
-          style: TextStyle(color: muted, height: 1.6, fontSize: 12),
-        ),
-      ],
-    ),
-  );
 }
 
 class _ContactPicker extends StatefulWidget {
@@ -1015,12 +1512,16 @@ class _ContactPickerState extends State<_ContactPicker> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            PanelHeading(
-              'New message',
-              subtitle: widget.teacherMode
-                  ? 'Choose a verified parent and student.'
-                  : 'Choose your child and their assigned teacher.',
-            ),
+            if (widget.teacherMode)
+              const SectionHeadingBand(
+                'New message',
+                subtitle: 'Choose a verified parent and student.',
+              )
+            else
+              const PanelHeading(
+                'New message',
+                subtitle: 'Choose your child and their assigned teacher.',
+              ),
             TextField(
               controller: searchController,
               decoration: const InputDecoration(

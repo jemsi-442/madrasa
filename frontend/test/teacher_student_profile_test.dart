@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mif_app/src/teacher_students_page.dart';
+import 'package:mif_app/src/section_heading_band.dart';
 
 const student = {
   'id': 'synthetic-student',
@@ -76,10 +77,7 @@ void main() {
         find.textContaining('Synthetic Learner | Synthetic class'),
         findsOneWidget,
       );
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).maxLines,
-        3,
-      );
+      expect(tester.widget<TextField>(find.byType(TextField)).maxLines, 3);
       await tester.enterText(find.byType(TextFormField), 'abc');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -192,6 +190,10 @@ void main() {
       );
       expect(find.text('Synthetic Learner'), findsOneWidget);
       expect(find.text('Synthetic support action'), findsOneWidget);
+      expect(
+        find.widgetWithText(SectionHeadingBand, 'Learning support'),
+        findsOneWidget,
+      );
       expect(find.text('Synthetic completed action'), findsNothing);
       await tester.ensureVisible(find.text('Completed (1)'));
       await tester.tap(find.text('Completed (1)'));
@@ -202,9 +204,17 @@ void main() {
       await tester.tap(find.text("Qur'an sessions"));
       await tester.pumpAndSettle();
       expect(find.text('No learning sessions recorded yet.'), findsOneWidget);
+      expect(
+        find.widgetWithText(SectionHeadingBand, "Recent Qur'an sessions"),
+        findsOneWidget,
+      );
       await tester.ensureVisible(find.text('Course activity').first);
       await tester.tap(find.text('Course activity').first);
       await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(SectionHeadingBand, 'Course activity'),
+        findsOneWidget,
+      );
       expect(
         find.text('No learner login is linked to this student yet.'),
         findsOneWidget,

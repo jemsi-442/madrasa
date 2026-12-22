@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { activateLearner } from '../students/learner-invitations';
 import { browserLogin, browserLogout, browserRefresh, protectBrowserSession, clearSchoolCookie } from "./browser-session";
 import { unifiedLogin } from "./unified-login";
 import { setCompanyCookie } from './company-browser-session';
@@ -15,7 +16,7 @@ import { submitFamilyApplication } from "../users/family-applications";
 import { changeSchoolPassword } from "./school-password";
 
 export const authRouter = Router();
-const resolveLogin = unifiedLogin(prisma, env.PLATFORM_JWT_SECRET,
+const resolveLogin = unifiedLogin(prisma, env.PLATFORM_JWT_SECRET, env.PLATFORM_MFA_ENCRYPTION_KEY,
   createPlatformLoginLimiter(env.REDIS_URL, env.PLATFORM_JWT_SECRET || env.JWT_SECRET), clearSchoolCookie,
   [env.JWT_SECRET, env.JWT_REFRESH_SECRET], (req, res, token, expiresIn) => {
     if (req.path === '/browser/login') setCompanyCookie(res, token, expiresIn, env.NODE_ENV === 'production');
@@ -29,6 +30,10 @@ authRouter.post("/browser/register", asyncHandler(limitRegistration), asyncHandl
 
 authRouter.post("/login", resolveLogin, asyncHandler(loginHandler));
 authRouter.post("/register", asyncHandler(limitRegistration), asyncHandler(registerLearnerHandler));
+authRouter.post('/learner-activation', asyncHandler(limitRegistration), asyncHandler(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, data: await activateLearner(req.body) });
+}));
 authRouter.post("/family-registration", asyncHandler(limitRegistration), asyncHandler(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.status(202).json({ success: true, data: await submitFamilyApplication(req.body) });

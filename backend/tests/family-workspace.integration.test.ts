@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/shared/db/prisma";
-import { env } from "../src/config/env";
 import { api } from "./helpers/api-client";
+
+const sessions = schoolFixtureSessions();
 
 describe("parent family workspace", () => {
   let orgId: bigint, otherOrg: bigint, parent: bigint, teacher: bigint, guardianId: bigint;
   let student: bigint, sibling: bigint, unrelated: bigint, foreign: bigint, branch: bigint, otherBranch: bigint;
-  const token = (role = "PARENT") => jwt.sign({ sub: String(parent), orgId: String(orgId), role, type: "access" }, env.JWT_SECRET, { expiresIn: "10m" });
+  const token = (role = "PARENT") => sessions.token({ sub: String(parent), orgId: String(orgId), role, type: "access" });
   const get = (path: string, role = "PARENT") => api.get(`/api/parent-portal/workspace/${path}`).set("Authorization", `Bearer ${token(role)}`);
   beforeAll(async () => {
     orgId = (await prisma.organization.create({ data: { name: "Family workspace test", code: randomUUID() } })).id;
@@ -44,8 +45,10 @@ describe("parent family workspace", () => {
       ["Family notice", "PARENTS", "2026-01-01", null], ["Staff only", "TEACHERS", "2026-01-01", null],
       ["Future notice", "PARENTS", "2099-01-01", null], ["Expired notice", "PARENTS", "2020-01-01", "2020-02-01"],
     ] as const) await prisma.announcement.create({ data: { orgId, title, audience, message: title, publishAt: new Date(publishAt), expiresAt: expiresAt ? new Date(expiresAt) : null, createdById: teacher } });
+    await sessions.start(parent, teacher);
   });
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: [orgId, otherOrg].filter(Boolean) } };
     await prisma.quranSession.deleteMany({ where });
     await prisma.attendanceRecord.deleteMany({ where });
@@ -101,6 +104,16 @@ describe("parent family workspace", () => {
     expect(data.juzs.find((j: { number: number }) => j.number === 29).memorisedAyahs).toBe(8);
     expect(data.meta.totalItems).toBe(4);
     expect(data.sessions).toHaveLength(4);
+    const filtered = await get(`children/${student}/quran?activity=READING&page=1`);
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.data).toMatchObject({
+      memorisedAyahs: data.memorisedAyahs, latestSession: data.latestSession,
+      totalSessions: 4, meta: { totalItems: 1, totalPages: 1 },
+      sessions: [{ activity: "READING" }],
+    });
+    expect((await get(`children/${student}/quran?activity=REVISION`)).body.data.sessions).toEqual([]);
+    expect((await get(`children/${student}/quran?activity=UNKNOWN`)).status).toBe(422);
+    expect((await get(`children/${unrelated}/quran?activity=READING`)).status).toBe(404);
     expect(JSON.stringify(data)).not.toContain("PRIVATE-TEACHER-NOTE");
     expect((await get(`children/${student}/quran?page=2`)).body.data.sessions).toHaveLength(0);
     expect((await get(`children/${student}/quran?page=0`)).status).toBe(422);

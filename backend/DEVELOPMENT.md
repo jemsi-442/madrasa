@@ -318,8 +318,14 @@ any history rewrite needs a separately agreed procedure.
 
 ## Afaq Platform Governance: Foundation (7 October 2026)
 
-Current sign-in policy (9 October 2026): one `/login` page uses email/username
-and password for school and company roles, with no MFA prompt. `/platform` is
+Current sign-in policy: school users use their usual identifier and password;
+With the server explicitly configured as `NODE_ENV=development`, Super Admin
+and IT Security may sign in with their email and password alone. No enrolment
+is needed for this local flow. In production, test, or if NODE_ENV is unset,
+they must select **Platform staff sign-in** and supply a six-digit authenticator
+code as well. Development password-only sessions cannot be restored or used
+under the production policy. Never run a production server in development mode.
+`/platform` is
 now a compatibility alias to that same entry page, not a separate login.
 `/api/auth/login` and `/api/auth/browser/login` resolve the identity once; they
 reject cross-directory or multiple-school matches with a generic credential
@@ -336,9 +342,30 @@ the company cookie. Logout revokes the session and clears the cookie; expiry
 returns to the common login page. Existing sessions must sign in once after
 this update to receive the restoration cookie.
 Migration `202610091200_password_company_sessions` makes the historic MFA
-verification timestamp nullable; password-only sessions record null, not a fake
-MFA success. Session freshness uses creation time for these sessions. Existing
-school ADMIN accounts do not become Super Admins. Source changes and isolated
+verification timestamp nullable for historical records. Null is not evidence of
+MFA: previously issued password-only sessions are rejected, including on browser restore.
+
+Before rollout, back up the stable `PLATFORM_MFA_ENCRYPTION_KEY` securely (64 hex
+characters, distinct from signing keys). Do not replace an existing key:
+enrolled accounts depend on it. In a private authorized terminal use
+`ALLOW_PLATFORM_BOOTSTRAP=true npm run platform:bootstrap` in backend.
+Choose ENROLL for each previously unenrolled active platform account or CREATE
+for an initial Super Admin. Use a fresh cryptographically random 160-bit Base32
+seed per person, enter it privately in their authenticator (SHA-1, 6 digits,
+30 seconds), and confirm the code in the hidden prompt. The operator also needs
+the account's current password for ENROLL. This is not an MFA reset or recovery
+path. Confirm a second authorized operator can sign in; do not enable rollout
+until accounts and the recovery procedure are ready. Never send seeds or codes
+in tickets or logs.
+
+School access tokens are bound to the active refresh record. After successful
+online logout or rotation, a previous access token stops authorizing new API
+requests. Logout follows a concurrently rotated record for that device;
+logout-all revokes all active records. Pre-change access tokens require a
+refresh or sign-in. Offline logout clears local state but cannot revoke a
+server session until a request reaches it. No schema migration is required.
+
+Existing school ADMIN accounts do not become Super Admins. Source changes and isolated
 demo accounts are local only; the existing school database has not been upgraded.
 Super Admin sees office intake/review, company account administration and office
 decision history. IT alone sees technical audit, system health and setup checks.
@@ -942,7 +969,12 @@ fresh signing secrets, dotenv disabled, and payment-provider mock mode enabled.
 Build Flutter web with `--dart-define=API_BASE_URL=http://127.0.0.1:4087` and serve
 it at `http://127.0.0.1:8087`; open `/#/login`. Development loopback browser origins
 are allowed by the normal app policy; browser auth still requires Origin and
-X-MIF-Browser headers. No authenticator or MFA code is required. An optional
+X-MIF-Browser headers. School accounts use their usual sign-in. The demo seeds
+platform accounts without authenticators: sign in with email and password in
+the local demo. To test the production MFA flow, enrol the demo accounts and
+run the server under the production policy with the required keys. Recreating
+the database removes enrolments.
+An optional
 `--reuse-demo-passwords /tmp/afaq-local-demo-REPLACE/credentials.json` after
 `--start` imports passwords from a specific previous local demo when creating
 fresh demo accounts; it does not copy school records or modify the previous database.
@@ -983,17 +1015,15 @@ Passwords, records and signing keys are retained; Redis ephemeral state is not.
 Keep this command running. Ctrl+C stops only the services it started, not MariaDB.
 It cannot recover a stopped database or missing original process environment.
 
-Unified login JSON is `login`, `password`; company responses include
+Unified login JSON is `login`, `password` and, for platform staff, `code`; company responses include
 `scope: platform`, a 15-minute access token and minimal profile, not a refresh
 token. School browser responses retain their existing HttpOnly cookie flow.
-The compatibility platform endpoint accepts `email`, `password` in the running
-application. Role selectors and verification codes are not part of these inputs.
+The compatibility platform endpoint requires `email`, `password` and `code`.
+Neither endpoint accepts client-selected roles.
 Production requires HTTPS at the trusted ingress. Registration-number issuance
 and parent/child selection are a subsequent feature, not implemented by this login change.
 
-The legacy MFA login helpers are retained for compatibility/testing; they do
-not govern the new application login. The controlled bootstrap CLI now creates
-password-only reviewers without enrolling MFA.
+Both platform entry points require the same verified TOTP before issuing any session.
 
 TOTP uses SHA-1 and 30-second time steps, allowing one adjacent step for clock
 drift. The implementation is checked against the SHA-1 vectors in
@@ -1008,13 +1038,11 @@ plaintext email/IP. Redis failure blocks login with 503; exhausted limits return
 proxy handling deliberately before deployment; never trust arbitrary forwarded
 IP headers. Deployments sharing Redis must use the same platform keys and clocks.
 
-For legacy encrypted MFA records, `PLATFORM_MFA_ENCRYPTION_KEY` must be an independent random 32-byte key encoded
+For platform login and enrollment, `PLATFORM_MFA_ENCRYPTION_KEY` must be an independent random 32-byte key encoded
 as 64 hex characters, distinct from all JWT secrets. Back it up securely outside
 the repository: losing it prevents MFA login. Key rotation requires re-encrypting
 existing secrets; do not simply replace the key. No automated MFA recovery,
 password reset, key rotation or IT-account invitation exists in this phase.
-This encryption key is not required for the password-only bootstrap or login;
-retain existing keys securely rather than deleting historic secrets.
 
 After backup, staging migration tests and secure key configuration, an authorized
 host operator can run the following in a private, non-recorded interactive terminal:
@@ -1023,10 +1051,9 @@ host operator can run the following in a private, non-recorded interactive termi
 ALLOW_PLATFORM_BOOTSTRAP=true npm run platform:bootstrap
 ```
 
-The command requires a distinct platform signing key and asks for authorized
-setup confirmation, name/email and a hidden password twice. It creates the
-account and audit event atomically, without an authenticator setup or code.
-Sign in through the common login page with email and password. Repeat for a
+The command requires distinct keys and prompts for CREATE or ENROLL. It verifies
+the password and possession of the authenticator seed before committing. Use
+Platform staff sign-in with email, password and a fresh code. Repeat for a
 second trusted reviewer, then remove the bootstrap environment flag.
 There are no default passwords and no credentials are written to project files.
 
@@ -2608,3 +2635,18 @@ or verified Quran achievement. The API and frontend preview were left running.
 - Signature validation is not malware scanning or full media decoding. Production
   still needs scanning/quarantine, storage quotas, lifecycle/backup policy and
   resumable large-file uploads. Do not treat this endpoint as production-hardened storage.
+## Enrolled learner activation
+
+In Students, a school admin opens the student's actions and chooses **Invite to
+activate**, then enters the learner's personally verified email (not a shared
+guardian login). On Login, the learner selects **Activate school account**,
+enters the private code, chooses a password and signs in with the invited email.
+Independent learner registration remains separate. Existing accounts are never
+merged by name or email. Reissuing replaces the previous code; codes expire in
+24 hours. Activation does not change placement, attendance or historical results.
+
+SMTP uses the existing verified sender settings and the public Flutter site
+from `EMAIL_LOGIN_URL`. Only explicit `NODE_ENV=development` with
+`EMAIL_MODE=disabled` permits private handoff in the issuing administrator's
+dialog. No email is sent in that mode. Never put activation codes in logs.
+Test in isolation: `npm run test:platform:staging -- --fresh-install --learner-activation`.

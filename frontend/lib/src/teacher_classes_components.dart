@@ -1,7 +1,53 @@
 import 'package:flutter/material.dart';
 import 'design_tokens.dart';
 import 'foundation_ui.dart';
+import 'section_heading_band.dart';
 import 'teacher_ui.dart';
+
+class TeacherDaySchedule extends StatefulWidget {
+  const TeacherDaySchedule({
+    super.key,
+    required this.slots,
+    required this.buildEntry,
+  });
+  final List<Map<String, dynamic>> slots;
+  final Widget Function(Map<String, dynamic>) buildEntry;
+
+  @override
+  State<TeacherDaySchedule> createState() => _TeacherDayScheduleState();
+}
+
+class _TeacherDayScheduleState extends State<TeacherDaySchedule> {
+  late int day = DateTime.now().toUtc().add(const Duration(hours: 3)).weekday;
+
+  @override
+  Widget build(BuildContext context) {
+    final periods = widget.slots.where((s) => s['weekday'] == day).toList()
+      ..sort((a, b) => '${a['startsAt']}'.compareTo('${b['startsAt']}'));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<int>(
+          initialValue: day,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Day of the week'),
+          items: [
+            for (final (i, name) in teachingDays.indexed)
+              DropdownMenuItem(value: i + 1, child: Text(name)),
+          ],
+          onChanged: (value) {
+            if (value != null) setState(() => day = value);
+          },
+        ),
+        const SizedBox(height: 16),
+        if (periods.isEmpty)
+          Text('No periods scheduled for ${teachingDays[day - 1]}.')
+        else
+          for (final period in periods) widget.buildEntry(period),
+      ],
+    );
+  }
+}
 
 class TeacherScheduleEntry extends StatelessWidget {
   const TeacherScheduleEntry({
@@ -74,15 +120,7 @@ class TeacherClassQuickActions extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Quick actions',
-          style: TextStyle(
-            fontSize: 21,
-            fontWeight: FontWeight.w700,
-            color: AfaqDesign.ink,
-          ),
-        ),
-        const SizedBox(height: 18),
+        const SectionHeadingBand('Quick actions'),
         LayoutBuilder(
           builder: (context, constraints) {
             final columns = constraints.maxWidth >= 1100

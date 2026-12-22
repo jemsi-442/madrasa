@@ -2725,3 +2725,4 @@ class _PlatformCurriculumPageState extends State<PlatformCurriculumPage> {
     },
   );
 }
+ 

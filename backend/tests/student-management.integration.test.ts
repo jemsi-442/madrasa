@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/shared/db/prisma";
-import { env } from "../src/config/env";
 import { api } from "./helpers/api-client";
+
+const sessions = schoolFixtureSessions();
 
 describe("admin student management", () => {
   let orgId: bigint, otherOrg: bigint, admin: bigint, teacher: bigint;
   let student: bigint, outside: bigint, foreign: bigint, learner: bigint;
-  const token = (role = "ADMIN") => jwt.sign({
+  const token = (role = "ADMIN") => sessions.token({
     sub: String(role === "ADMIN" ? admin : teacher), orgId: String(orgId), role, type: "access",
-  }, env.JWT_SECRET, { expiresIn: "10m" });
+  });
   const read = (id = student, role = "ADMIN") => api.get(`/api/admin/students/${id}/record`)
     .set("Authorization", `Bearer ${token(role)}`);
   const change = (id: bigint, action: string, body: object, role = "ADMIN") =>
@@ -46,8 +47,10 @@ describe("admin student management", () => {
       clientId: randomUUID(), requestHash: "a".repeat(64), surahId: 67, ayahFrom: 1, ayahTo: 5,
       activity: "READING", observation: "INDEPENDENT", learnedOn: new Date("2026-09-01"),
     } });
+    await sessions.start(admin, teacher);
   });
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: [orgId, otherOrg].filter(Boolean) } };
     await prisma.quranSession.deleteMany({ where });
     await prisma.auditLog.deleteMany({ where });

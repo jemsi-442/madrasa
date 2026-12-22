@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mif_app/src/admin_theme.dart';
 import 'package:mif_app/src/api_client.dart';
+import 'package:mif_app/src/course_section_heading.dart';
 import 'package:mif_app/src/learner_courses_page.dart';
 import 'package:mif_app/src/learner_lesson_reader.dart';
 import 'package:mif_app/src/lesson_media_viewer.dart';
@@ -233,6 +234,17 @@ void main() {
       expect(data.paths, isNot(contains('/api/learner/lessons/21')));
       expect(data.writes, isEmpty);
       expect(find.text('Lesson resources'), findsOneWidget);
+      for (final title in [
+        'Lesson resources',
+        'Lesson notes',
+        'Course contents',
+        'About this course',
+      ]) {
+        expect(
+          find.widgetWithText(CourseSectionHeading, title),
+          findsOneWidget,
+        );
+      }
       final heading = tester.widget<Text>(
         find.byKey(const ValueKey('workspace-course-title')),
       );
@@ -267,7 +279,15 @@ void main() {
         tester
             .getTopLeft(find.byKey(const ValueKey('workspace-lesson-title')))
             .dy,
-        greaterThan(tester.getBottomLeft(find.text('Course video surface')).dy),
+        lessThan(tester.getTopLeft(find.text('Course video surface')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Lesson resources')).dy,
+        greaterThan(
+          tester
+              .getBottomLeft(find.byKey(const ValueKey('lesson-media-stage')))
+              .dy,
+        ),
       );
       final videoRequests = data.paths
           .where((p) => p.endsWith('/assets/30/open'))
@@ -292,6 +312,24 @@ void main() {
       await tap(tester, 'My courses');
       expect(courseChanges, [true, false]);
       expect(find.text('View lessons'), findsWidgets);
+      expect(
+        find.widgetWithText(CourseSectionHeading, 'My Subjects & Courses'),
+        findsOneWidget,
+      );
+      final cards = [
+        for (final id in ['1', '2'])
+          tester.getRect(find.byKey(ValueKey('course-card-$id'))),
+      ];
+      if (width < 660) {
+        expect(cards.last.top, greaterThan(cards.first.bottom));
+      } else {
+        expect(cards.first.bottom, cards.last.bottom);
+        final buttons = find.text('View lessons');
+        expect(
+          tester.getBottomLeft(buttons.first).dy,
+          tester.getBottomLeft(buttons.last).dy,
+        );
+      }
       expect(find.text('Course video surface'), findsNothing);
       expect(find.byType(Scaffold), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
@@ -455,6 +493,7 @@ void main() {
         'TEXT' => 'Read text',
         'AUDIO' => 'Listen to audio',
         'VIDEO' => 'Watch video',
+        'IMAGE' => 'View image',
         _ => 'View resource',
       });
       expect(find.text('Inline $kind'), findsOneWidget);

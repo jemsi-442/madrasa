@@ -1,4 +1,5 @@
 import 'design_tokens.dart';
+import 'api_client.dart';
 import 'package:flutter/material.dart';
 
 import 'admin_forms.dart';
@@ -38,6 +39,62 @@ class _StudentRecordActionsState extends State<StudentRecordActions> {
       loading = true;
     });
     try {
+      if (action == 'invite') {
+        setState(() => loading = false);
+        Map<String, dynamic> receipt = {};
+        final saved = await showAdminForm(
+          context,
+          title: 'Invite ${recordText(widget.student['fullName'])} to activate',
+          note:
+              'Confirm this email belongs to the learner. The invitation opens this student record, including its learning history. A new invitation replaces the previous one.',
+          fields: const [AdminField('email', 'Learner email', kind: 'email')],
+          saveLabel: 'Issue invitation',
+          errorMessage: (error) => error is ApiException ? error.message : null,
+          onSave: (values) async {
+            receipt = recordMap(
+              await widget.submit(
+                '/api/students/${widget.student['id']}/learner-invitation',
+                values,
+              ),
+            );
+          },
+        );
+        if (!mounted || !saved) return;
+        if (receipt['delivery'] == 'PRIVATE_HANDOFF') {
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Private activation code'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Development: no email was sent. Give this code privately to the verified learner. From Login, select Activate school account. The code expires in 24 hours.',
+                  ),
+                  const SizedBox(height: 16),
+                  SelectableText(receipt['token'] as String),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          );
+        } else if (receipt['delivery'] == 'SMTP_ACCEPTED') {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Invitation accepted by the mail server. It expires in 24 hours.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
       if (action == 'residence') {
         setState(() => loading = false);
         final saved = await editStudentResidence(
@@ -239,6 +296,16 @@ class _StudentRecordActionsState extends State<StudentRecordActions> {
         : const Icon(Icons.more_vert, size: AfaqDesign.iconSmall),
     onSelected: open,
     itemBuilder: (_) => [
+      if (widget.student['status'] == 'ACTIVE')
+        PopupMenuItem(
+          value: 'invite',
+          enabled: widget.student['hasLearnerLogin'] != true,
+          child: Text(
+            widget.student['hasLearnerLogin'] == true
+                ? 'Learner login active'
+                : 'Invite to activate',
+          ),
+        ),
       const PopupMenuItem(
         value: 'course-progress',
         child: Text('Course activity'),

@@ -83,7 +83,11 @@ void main() {
       );
       expect(find.text('Test $kind surface'), findsOneWidget);
       final viewerRect = t.getRect(find.byType(LessonMediaViewer));
-      expect(viewerRect.width, greaterThan(1000));
+      expect(viewerRect.width, greaterThan(600));
+      expect(
+        viewerRect.right,
+        lessThan(t.getTopLeft(find.text('Lesson resources')).dx),
+      );
       expect(
         viewerRect.top,
         lessThan(t.getTopLeft(find.text('Lesson notes')).dy),

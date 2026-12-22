@@ -478,14 +478,16 @@ void main() {
         f.listReads('student-reports').last.queryParameters['classId'],
         '8',
       );
-      await tap(t, find.byKey(const ValueKey('workspace-back')));
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       expect(
         t
             .widget<AttendanceRegisterPage>(find.byType(AttendanceRegisterPage))
             .initialClassId,
         '8',
       );
-      await tap(t, find.byKey(const ValueKey('workspace-back')));
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       expect(
         f.listReads('student-reports').last.queryParameters['classId'],
         '9',

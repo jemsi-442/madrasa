@@ -29,10 +29,17 @@ class DesignFixture extends JourneyFixture {
               course('2', 'Practical fiqh', 'PAYWALL'),
             ];
     }
-    return super.load(path);
+    final result = await super.load(path);
+    if (path == '/api/learner/lessons/21' && kind == 'VIDEO') {
+      result['lesson']['assets'] = [
+        asset('30', 'Sample lesson video', 'OPEN', true),
+      ];
+    }
+    return result;
   }
 
-  Widget home(VoidCallback browse) => LearnerLearningHome(
+  Widget home(VoidCallback browse, {Widget? schedule}) => LearnerLearningHome(
+    schedule: schedule,
     load: load,
     submit: submit,
     apiBaseUrl: 'https://school.test',
@@ -159,18 +166,35 @@ void main() {
       t,
     ) async {
       final f = DesignFixture();
+      f.kind = 'VIDEO';
       int browsed = 0;
-      await host(t, f.home(() => browsed++), width: width, scale: 2);
+      await host(
+        t,
+        f.home(() => browsed++, schedule: const Text("Today's classes")),
+        width: width,
+        scale: 2,
+      );
+      final ready = t.getRect(find.text('Ready to learn'));
+      final schedule = t.getRect(find.text("Today's classes"));
+      final library = t.getRect(find.text('Your learning library'));
+      if (width >= 800) {
+        expect(schedule.left, greaterThan(ready.right));
+      } else {
+        expect(schedule.top, greaterThan(ready.bottom));
+      }
+      expect(library.top, greaterThan(schedule.bottom));
       expect(find.text('Your learning library'), findsOneWidget);
       await tap(t, find.text('All courses'));
       expect(browsed, 1);
       await tap(t, key('resume-course'));
       expect(find.byType(LearnerLessonReader), findsOneWidget);
       expect(find.text('Reading text for lesson 21.'), findsOneWidget);
-      expect(f.paths.take(3), [
+      expect(find.text('Test VIDEO surface'), findsOneWidget);
+      expect(f.paths, [
         '/api/learner/courses',
         '/api/learner/courses/1',
         '/api/learner/lessons/21',
+        '/api/learner/assets/30/open',
       ]);
       await tap(t, find.byTooltip('Back to course'));
       expect(find.text('Course curriculum'), findsOneWidget);
@@ -209,6 +233,31 @@ void main() {
       findsOneWidget,
     );
     expect(f.paths.contains('/api/learner/lessons/21'), isFalse);
+    expect(f.writes, isEmpty);
+  });
+
+  testWidgets('embedded resume does not silently substitute another lesson', (
+    t,
+  ) async {
+    final f = DesignFixture()..lockedLesson = '21';
+    await host(
+      t,
+      CourseCurriculumPage(
+        id: '1',
+        load: f.load,
+        submit: f.submit,
+        apiBaseUrl: 'https://school.test',
+        embedded: true,
+        resumeLessonId: '21',
+        surfaceBuilder: f.surface,
+      ),
+    );
+    expect(
+      find.textContaining('That lesson is no longer available'),
+      findsOneWidget,
+    );
+    expect(find.byType(LearnerLessonReader), findsNothing);
+    expect(f.paths, ['/api/learner/courses/1']);
     expect(f.writes, isEmpty);
   });
 

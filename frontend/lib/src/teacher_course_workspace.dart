@@ -3,6 +3,7 @@ import 'browser_state.dart';
 import 'dashboard_components.dart';
 import 'course_section_heading.dart';
 import 'lesson_upload.dart';
+import 'lesson_removal_dialog.dart';
 import 'teacher_lesson_access.dart';
 import 'teacher_lesson_resources.dart';
 
@@ -17,6 +18,7 @@ class TeacherCourseWorkspace extends StatefulWidget {
     required this.update,
     required this.onPreview,
     this.upload,
+    this.remove,
     this.apiBaseUrl = '',
     this.initialCourseId,
     this.initialModuleId,
@@ -25,6 +27,7 @@ class TeacherCourseWorkspace extends StatefulWidget {
   final PageLoader load;
   final CourseWrite submit, update;
   final LessonUploader? upload;
+  final PageLoader? remove;
   final String apiBaseUrl;
   final String? initialCourseId, initialModuleId, initialLessonId;
   final void Function(
@@ -346,6 +349,53 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
     } finally {
       if (mounted) setState(() => saving = false);
     }
+  }
+
+  Future<void> deleteLesson() async {
+    final target = lesson, parent = module, remove = widget.remove;
+    if (saving || target == null || parent == null || remove == null) return;
+    final id = '${target['id']}', courseId = course?['id'];
+    final path = '/api/courses/lessons/$id';
+    final result = await confirmLessonRemoval(
+      context,
+      action: 'Delete lesson',
+      name: recordText(target['title']),
+      explanation:
+          'This permanently removes the lesson and its resources from this course. Any unsaved edits will be lost. Lessons with recorded learner activity cannot be deleted.',
+      remove: () => remove(path),
+      hide: target['publicationStatus'] == 'PUBLISHED'
+          ? () => widget.update(path, {'publicationStatus': 'DRAFT'})
+          : null,
+    );
+    if (result == null || !mounted || course?['id'] != courseId) return;
+    setState(() {
+      final rows = lessons['${parent['id']}']!;
+      if (result == LessonRemovalResult.hidden) {
+        final index = rows.indexWhere((row) => '${row['id']}' == id);
+        if (index >= 0)
+          rows[index] = {...rows[index], 'publicationStatus': 'DRAFT'};
+        if (lesson?['id'] == target['id'])
+          lesson = {...lesson!, 'publicationStatus': 'DRAFT'};
+        return;
+      }
+      rows.removeWhere((row) => '${row['id']}' == id);
+      if (lesson?['id'] != target['id']) return;
+      lesson = null;
+      dirty = false;
+      error = null;
+      title.clear();
+      notes.clear();
+      if (rows.isNotEmpty) select(parent, rows.first);
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result == LessonRemovalResult.hidden
+              ? 'Lesson hidden. Learner history kept.'
+              : 'Lesson deleted',
+        ),
+      ),
+    );
   }
 
   Future<void> add({Map<String, dynamic>? parent}) async {
@@ -930,17 +980,30 @@ class TeacherCourseWorkspaceState extends State<TeacherCourseWorkspace> {
                 ),
               ),
               const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.icon(
-                  onPressed: saving || !dirty ? null : save,
-                  icon: const Icon(Icons.save_outlined),
-                  label: Text(saving ? 'Saving...' : 'Save changes'),
-                ),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 12,
+                children: [
+                  if (widget.remove != null)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: Theme.of(context).colorScheme.error,
+                      ),
+                      onPressed: saving ? null : deleteLesson,
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Delete lesson'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: saving || !dirty ? null : save,
+                    icon: const Icon(Icons.save_outlined),
+                    label: Text(saving ? 'Saving...' : 'Save changes'),
+                  ),
+                ],
               ),
               const Divider(height: 40),
               TeacherLessonResources(
                 key: ValueKey('editor-resources-${lesson!['id']}'),
+                remove: widget.remove,
                 lessonId: '${lesson!['id']}',
                 load: widget.load,
                 submit: widget.submit,

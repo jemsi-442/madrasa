@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { env } from "../src/config/env";
 import { prisma } from "../src/shared/db/prisma";
 import { api } from "./helpers/api-client";
 import { recentMonths } from "../src/modules/fundraising/fundraising.service";
 
+const sessions = schoolFixtureSessions();
+
 describe("admin panel and fundraising", () => {
   let orgId: bigint, otherOrgId: bigint, userId: bigint, otherUserId: bigint;
   let donorId: string, campaignId: string, otherDonorId: string;
-  const token = (role = "ADMIN", org = orgId) => jwt.sign({
+  const token = (role = "ADMIN", org = orgId) => sessions.token({
     sub: (org === otherOrgId ? otherUserId : userId).toString(), orgId: org.toString(), role, type: "access",
-  }, env.JWT_SECRET, { expiresIn: "5m" });
+  });
   const get = (path: string) => api.get(`/api${path}`).set("Authorization", `Bearer ${token()}`);
   const post = (path: string, body: object) => api.post(`/api${path}`).set("Authorization", `Bearer ${token()}`).send(body);
   const donation = (overrides = {}) => ({ donorId, campaignId, amount: "1200.50", method: "CASH",
@@ -22,6 +23,7 @@ describe("admin panel and fundraising", () => {
     otherOrgId = (await prisma.organization.create({ data: { name: "Other tenant", code: `AP-${randomUUID()}` } })).id;
     userId = (await prisma.user.create({ data: { orgId, fullName: "Test Administrator", passwordHash: "not-a-login", role: "ADMIN" } })).id;
     otherUserId = (await prisma.user.create({ data: { orgId: otherOrgId, fullName: "Synthetic Other Administrator", passwordHash: "not-a-login", role: "ADMIN" } })).id;
+    await sessions.start(userId, otherUserId);
     otherDonorId = (await prisma.donor.create({ data: { orgId: otherOrgId, fullName: "Private donor" } })).id.toString();
     const donor = await post("/fundraising/donors", { fullName: "Foundation Supporter" });
     expect(donor.status).toBe(201);
@@ -32,6 +34,7 @@ describe("admin panel and fundraising", () => {
   });
 
   afterAll(async () => {
+    await sessions.close();
     vi.restoreAllMocks();
     const where = { orgId: { in: [orgId, otherOrgId].filter(Boolean) } };
     await prisma.donation.deleteMany({ where });

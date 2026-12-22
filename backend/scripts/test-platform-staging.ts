@@ -58,10 +58,13 @@ try {
     ...env, DATABASE_URL: `mysql://root@127.0.0.1:${mysqlPort}/${name}`,
     DOTENV_CONFIG_PATH: '/dev/null',
     APP_BASE_URL: 'http://127.0.0.1:4000',
+    LESSON_MEDIA_DIR: join(directory, 'lesson-media'),
     SNIPPE_MOCK_MODE: 'true', EMAIL_MODE: 'disabled', SMS_ENABLED: 'false', QF_ENABLED: 'false',
+    SNIPPE_WEBHOOK_SECRET: randomBytes(32).toString("hex"),
     REDIS_URL: `redis://127.0.0.1:${redisPort}`, PLATFORM_STAGING_RUN: "isolated",
     JWT_SECRET: randomBytes(32).toString("hex"), JWT_REFRESH_SECRET: randomBytes(32).toString("hex"),
     PLATFORM_JWT_SECRET: randomBytes(32).toString("hex"),
+    PLATFORM_MFA_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
   };
   const prisma = join(root, "node_modules/.bin/prisma");
   if (process.argv.includes("--upgrade-baseline")) {
@@ -126,6 +129,8 @@ try {
       'tests/learner-courses.integration.test.ts', 'tests/rbac.integration.test.ts']
     : process.argv.includes("--all-tests")
     ? []
+    : process.argv.includes("--learner-activation")
+    ? ["tests/learner-activation.integration.test.ts"]
     : process.argv.includes("--class-management")
     ? ["tests/class-management.integration.test.ts"]
     : process.argv.includes("--family-registration")

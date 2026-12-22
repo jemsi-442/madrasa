@@ -1,12 +1,13 @@
 # Afaq RBAC Matrix
 
-Last updated: `2026-09-25`
+Last updated: `2026-12-21`
 
 This document is the intended access reference for the Afaq platform.
 
-**Flutter migration note:** Frontend URL/page tables below describe the former React implementation and desired access boundaries, not currently shipped Flutter routes. The active Flutter app has role-specific read-only navigation only. Backend route and ownership checks remain enforceable; each Flutter workflow must be checked against this matrix as it is rebuilt.
+**Flutter route note:** Frontend URL/page tables below include former React routes and intended access boundaries; they are not a complete inventory of current Flutter routes. The active Flutter app uses a shared role-aware workspace shell with role-specific pages and workflows. Backend route and ownership checks remain authoritative; verify current Flutter routing when applying this matrix.
 
 For the future online learning platform, protected media direction, and free-vs-paid content architecture, see [LMS_CONTENT_BLUEPRINT.md](LMS_CONTENT_BLUEPRINT.md).
+For the read-only authorization, payment and student/class remediation plan and governance decisions, see [AFAQ RBAC Remediation Blueprint](docs/AFAQ_RBAC_REMEDIATION_BLUEPRINT.md).
 
 It defines:
 
@@ -21,16 +22,18 @@ It defines:
 
 Purpose:
 
-- oversee the institution
-- manage admissions, students, guardians, classes, reports, and cross-role review
-- supervise finance without becoming limited to finance-only work
+- one institutional administrator role; it is not split into school-admin and madrasa-admin role codes
+- when assigned to a school, madrasa, or college, administer only that authorized institution context
+- every active ADMIN must have an explicit `INSTITUTION_WIDE` or `BRANCH_SPECIFIC` assignment; these are confirmed policy labels, not existing persisted enum values
+- `INSTITUTION_WIDE` covers the assigned Organization and its branches; `BRANCH_SPECIFIC` covers only the explicitly assigned branch
+- a nullable `branchId` never independently establishes institution-wide authority
+- applicable permissions are determined by institution type, institutional assignment, branch assignment where relevant, and explicit permission—not by role identity alone
 
 Normal access:
 
-- operations home and overview pages
-- student and guardian governance
-- finance and inquiry follow-up
-- teacher and parent preview routes
+- operations, student/guardian, finance, inquiry and preview capabilities only
+  where explicitly permitted and within the active `AdminAssignment` scope
+- an unresolved or unassigned ADMIN has no protected institutional operations
 
 ### `ACCOUNTANT`
 
@@ -43,6 +46,7 @@ Normal access:
 - finance home
 - finance workspace
 - public inquiries that need office and finance follow-up
+- finance access only within a valid institutional assignment
 
 Not allowed:
 
@@ -50,6 +54,8 @@ Not allowed:
 - teacher work pages
 - parent family pages
 - operations-wide reporting home
+- organization-wide finance access inferred from a null branch assignment
+- changing their own role or institutional assignment
 
 ### `TEACHER`
 
@@ -92,7 +98,7 @@ Not allowed:
 
 ## 1A. `LEARNER` Role Direction
 
-`LEARNER` is active in backend auth and RBAC, and a student can link to one learner login. Self-scoped learner APIs include profile, study, billing, and course/media access. Flutter currently provides a role-aware read-only learner workspace, not the former React `/learner-dashboard` route.
+`LEARNER` is active in backend auth and RBAC, and a student can link to one learner login. Self-scoped learner APIs include profile, study, billing, and course/media access. Flutter provides a role-aware learner workspace; the former React `/learner-dashboard` route is not its current route contract.
 
 The page and media experience below is the direction for dedicated Flutter screens; backend availability does not imply the Flutter workflow is complete.
 
@@ -119,6 +125,243 @@ Why this is cleaner:
 - category answers: "which program is this learner in?"
 - the system avoids role sprawl caused by age group naming
 
+## 1B. Confirmed Multi-Institution Architecture (Phase 08)
+
+### Product decisions
+
+- Every school, madrasa, or college using AFAQ LMS has its own separate
+  `Organization` tenant. One Organization represents exactly one institution
+  and exactly one type: `SCHOOL`, `MADRASA`, or `COLLEGE`.
+- Independent institutions must not share an Organization or mix institution
+  types. AFAQ is the LMS platform provider and governance owner, not an
+  institution tenant.
+- `Organization -> Branch` remains the hierarchy starting point. Branches,
+  campuses, or institutional units belong to their Organization where
+  applicable; branches are not assumed mandatory for every madrasa or college.
+- Keep one institutional role, `ADMIN`, alongside `TEACHER`, `ACCOUNTANT`,
+  `PARENT`, and `LEARNER`. Keep platform roles `SUPER_ADMIN` and `IT_SECURITY`.
+  Do not add `ORG_ADMIN`, `SCHOOL_ADMIN`, or `MADRASA_ADMIN` role codes.
+- Institution type and explicit institutional assignment determine ADMIN's
+  context. `AdminAssignment` is the confirmed dedicated one-to-many model;
+  `INSTITUTION_WIDE` and `BRANCH_SPECIFIC` are policy values, not existing
+  Prisma enum values. A null `branchId` never establishes institution-wide
+  authority.
+- Reuse role-based dashboard templates. Authorized institution modules
+  configure each dashboard's navigation and widgets; backend authorization is
+  authoritative.
+
+### Responsibility matrix
+
+| Role | SCHOOL | MADRASA | COLLEGE | Required scope basis |
+| --- | --- | --- | --- | --- |
+| `ADMIN` | School administration | Madrasa administration | College administration | Institution plus explicit institution/branch/campus assignment and permissions |
+| `TEACHER` | Assigned school classes and teaching work | Assigned madrasa classes/halaqa-equivalent and Qur'an teaching | Assigned college classes/courses | Organization and assigned class/teaching responsibilities |
+| `ACCOUNTANT` | Assigned branch finance | Explicitly assigned madrasa finance | Explicitly assigned college finance | Explicit financial assignment; never null-branch implied global access |
+| `PARENT` | Own verified linked learners | Own verified linked learners | Own verified linked learners | Organization plus verified guardian-child relationship |
+| `LEARNER` | Own learner records | Own learner records | Own learner records | Institution/student ownership or explicitly approved independent learner context |
+| `SUPER_ADMIN` | AFAQ education/institution governance | Same | Same | Platform scope and explicit permission mapping |
+| `IT_SECURITY` | AFAQ technical/security governance | Same | Same | Platform technical/security scope only |
+
+This is a responsibility boundary, not proof that each cell is implemented or
+that every role receives every listed capability. IT_SECURITY does not gain
+normal educational/finance authority; SUPER_ADMIN does not automatically gain
+all technical permissions.
+
+### Current model and proposed context (not yet implemented)
+
+The inspected Prisma schema has `Organization`, `Branch`, and `User`; it has no
+Organization institution type and no `SCHOOL`/`MADRASA`/`COLLEGE` enum. `User`
+stores one `orgId`, nullable `branchId`, and a role, but there is no explicit
+institutional assignment model. `TenantApplication.schoolName` and the
+platform's madrasa-directory labels do not reliably classify existing
+Organizations. Do not infer a type from a name or branch nullability.
+
+Confirmed design direction: each Organization must have one authoritative
+institution type; keep Branch optional according to approved requirements;
+resolve context from role, Organization, type, explicit assignment and
+permissions. ADMIN uses the dedicated one-to-many `AdminAssignment`: multiple
+branch-specific assignments or one institution-wide assignment, never both
+modes for the same ADMIN in one Organization. Revoked assignment rows remain
+for audit. Accountant assignment remains independent. Teacher class
+assignments, parent-child links and learner ownership remain
+relationship-based. Exact schema fields, constraints and migration are not
+implemented or approved by this policy record.
+
+Relevant source evidence:
+
+- `backend/prisma/schema.prisma:17-34,42-62,99-124,516-625` — tenant/platform
+  role separation, tenant application, Organization, Branch and User fields.
+- `backend/src/modules/platform/platform.service.ts:65-76` — platform
+  directory naming; not an authoritative tenant type field.
+- `backend/src/modules/teacher-workspace/teacher.service.ts:92-105` — teacher
+  classes and timetable are read through assigned-class scope.
+- `backend/src/modules/parent-portal/family-workspace.ts:36-52` — parent
+  identity and student access through verified linked-child relationships.
+- `backend/src/modules/learner/learner.service.ts:573-603` — learner profile
+  resolves its linked student, branch, and class.
+
+### Dashboard and authorization rule
+
+Keep one dashboard template per role and reuse the existing workspace shell,
+metrics, panels, and navigation components. Institution type plus server-
+authorized module configuration may select relevant widgets and navigation.
+Hiding a widget or route in Flutter is not a security control: every backend
+endpoint must enforce tenant, assignment, resource ownership, and permission
+scope. College departments/semesters and any institution-specific module not
+currently implemented must remain future capability, not an assumed feature.
+
+### Compatibility and migration caution
+
+Current Organizations cannot be safely assigned a type from the inspected
+schema. Existing null-branch ADMIN/ACCOUNTANT accounts are also ambiguous.
+Classification and account backfill require authoritative review and explicit
+approval; no silent assignment or migration is allowed. Existing student and
+class records require a branch, so a branchless institution workflow needs a
+separate compatibility decision. Preserve Organization IDs and historical
+student, guardian, finance, learning, and report relationships.
+
+Recommended order: (1) approve existing-tenant classification and unit needs;
+(2) resolve remaining ADMIN revocation/suspension and accountant scope policy;
+(3) design and
+rehearse additive schema/backfill/rollback; (4) implement server authorization
+and isolated regression tests; (5) connect server-authorized module
+configuration to existing role dashboards; (6) verify all role/type combinations
+before any separately approved production rollout.
+
+## 1C. Confirmed ADMIN Assignment Scope Policy (Phases 10–13)
+
+`ADMIN` remains one institutional role. Authorization requires a current,
+explicit assignment; role identity and assignment scope are separate inputs.
+
+| ADMIN assignment | Allowed Organization/branch boundary | Required validation |
+| --- | --- | --- |
+| `INSTITUTION_WIDE` | Assigned Organization and all its branches | Explicit assignment attached to that Organization; cannot be inferred from null `branchId`. |
+| `BRANCH_SPECIFIC` | Exactly the assigned branch in the assigned Organization | Non-null branch target verified as belonging to the Organization. |
+
+For the same ADMIN in one Organization, multiple branch-specific assignments
+are allowed, or one institution-wide assignment is allowed; the two modes
+cannot coexist. Different ADMINs may hold different scopes in that
+Organization.
+
+These labels express confirmed policy, not existing persisted enum values or
+schema. Existing permissions still govern which operations are allowed within
+the boundary. No scope permits cross-Organization access, and no
+`ORG_ADMIN`, `SCHOOL_ADMIN`, or `MADRASA_ADMIN` role code is added.
+
+### Confirmed assignment architecture and authorization context
+
+The inspected schema has `User.role`, `User.orgId`, and nullable
+`User.branchId`; the request context reloads the branch but has no explicit
+ADMIN scope kind. Confirmed policy uses a dedicated one-to-many
+`AdminAssignment`: multiple branch-specific assignments in one Organization
+or one institution-wide assignment, never both active modes for the same
+ADMIN/Organization. Assignments cannot cross Organizations and revoked rows
+remain available for audit. These policy decisions do not mean the model is
+already present in Prisma.
+
+Proposed persistence fields include assignment ID, user, Organization, scope
+kind, optional branch, lifecycle/effective state, granting/revoking actor,
+timestamps and reason/reference. `INSTITUTION_WIDE` has no branch target;
+`BRANCH_SPECIFIC` requires a branch belonging to the assigned Organization.
+Exact fields, database constraints and migration plan remain design work.
+
+For every protected request, backend resolution should load the active
+assignment from persisted authoritative state, verify its Organization and
+the target resource Organization, then add either the Organization-wide
+boundary or assigned-branch predicate to list, detail, create, update, delete,
+aggregate, export and nested-resource operations. Client filters may narrow
+but never widen scope. Missing, revoked, malformed, or ambiguous scope must
+fail closed for protected institutional operations. Tokens and nullable legacy
+fields are not independent grants.
+
+### Domain application
+
+- Students/classes: apply assignment scope to every target and referenced
+  class/student; preserve student/class branch consistency as a separate rule.
+- Guardians: authorize through scoped student-guardian relationships; a shared
+  guardian must not expose unrelated cross-branch child links or details.
+- Teachers: constrain directories, assignments, and class operations to the
+  ADMIN scope; null-branch staff are not an implicit match without an approved
+  rule.
+- Attendance: scope registers, history, corrections, summaries, and exports,
+  preserving teacher assigned-class restrictions.
+- Finance/payments: scope fee structures, invoices, payments, expenses,
+  adjustments, summaries, and reconciliation. Payment idempotency remains a
+  separate integrity control.
+- Reports/exports/dashboards: constrain source queries before aggregation or
+  file creation; IDs and requested branch filters cannot widen scope.
+- Other ADMIN routes: review user/guardian directories, announcements,
+  inquiries, curriculum adoption, and audit views individually; `requireRole`
+  alone establishes role identity, not assignment scope.
+
+Institution-wide and branch-specific ADMINs may coexist as different users in
+one Organization. Institution-wide authority covers that Organization;
+branch-specific authority covers only assigned branches. Scope does not itself
+grant unrelated permissions.
+
+### Phase 13 assignment authority matrix
+
+| Action | Authority | Required boundary | Status |
+| --- | --- | --- | --- |
+| Approve institution-wide ADMIN and initial ADMIN scope | `SUPER_ADMIN` | Exact Organization; explicit scope approval | Confirmed policy; assignment permission/flow not implemented. |
+| Grant branch-specific assignment | Institution-wide ADMIN | Own Organization; target branch must belong to it | Confirmed policy; permission and endpoint absent. |
+| Grant a broader assignment to self | No actor | Prohibited self-escalation | Confirmed. |
+| Technical provisioning and security review | `IT_SECURITY` | Technical process only; no institutional scope decision | Confirmed governance boundary. |
+| Revoke another ADMIN; self-revoke; dual control | Not settled | Do not infer from role or scope | Product Owner decision required. |
+| Suspend/reactivate tenant ADMIN | Not settled | Must block protected access while suspended | Product Owner decision required. |
+
+No assignment authority follows merely from a platform role name; an explicit
+permission and server-side enforcement path are required. The full authority
+matrix and permission gaps are recorded in the Phase 13 section of
+[`AFAQ_RBAC_REMEDIATION_BLUEPRINT.md`](docs/AFAQ_RBAC_REMEDIATION_BLUEPRINT.md).
+Accountant assignments remain independent of ADMIN scopes. The current
+invitation route is IT_SECURITY-gated, but invitation delivery authority is
+not itself an approved ADMIN scope permission.
+
+### Assignment lifecycle and legacy accounts
+
+Recommended lifecycle: validate actor permission, target user/Organization
+ownership, and scope/branch consistency on grant or change; deny self-
+escalation; record actor, target, old/new scope and branch, reason, timestamp,
+and outcome in auditable history; and ensure revocation takes effect on
+subsequent protected requests, with session invalidation if required by the
+approved policy. Assignment changes must not be an unaudited `User.branchId`
+update.
+
+Null-branch legacy ADMIN accounts are ambiguous and must not be auto-promoted
+to `INSTITUTION_WIDE`. Non-null branch IDs also require validation and do not
+by themselves prove a valid `BRANCH_SPECIFIC` grant. Obtain authoritative
+attestation; until resolved, recommended handling is fail-closed for protected
+operations. Sign-in/limited-access behavior for unresolved accounts remains
+open. `SUPER_ADMIN` approves initial ADMIN scope; how a scope change after
+invitation issuance is approved and whether the invitation must be replaced
+remain open. Do not silently backfill or migrate assignments.
+
+Current source demonstrates the gap: `authenticate.ts` adds role, Organization
+and nullable branch but no scope kind; admin student/class helpers add a branch
+filter only for non-null branch IDs; finance resolver restricts branch-bound
+ACCOUNTANT but not ADMIN; report scope applies branch enforcement to TEACHER,
+not ADMIN; user creation passes actor branch and Organization only; and the
+first-admin invitation creates ADMIN without explicit scope. Exact evidence is
+listed in Phase 10 of
+[`AFAQ_RBAC_REMEDIATION_BLUEPRINT.md`](docs/AFAQ_RBAC_REMEDIATION_BLUEPRINT.md).
+
+Required regression tests, using an explicitly isolated disposable database,
+must cover both scopes across all listed domains; same-tenant foreign branch
+and cross-tenant IDs; reads/writes including nested references and exports;
+missing/null/revoked/invalid assignment; assignment changes and audit;
+self-escalation; coexisting admins; and first-admin onboarding. No tests were
+run for this documentation update.
+
+Still unresolved per Phase 13: branch-specific ADMIN grants to other users;
+institution-wide ADMIN revocation of another ADMIN; self-revocation; dual
+control; tenant ADMIN suspension/reactivation; scope changes after first-admin
+invitation issuance; Super Admin control over IT Security account disable/
+restore; restricted access for unresolved legacy ADMINs; and accountant
+assignment cardinality/scope. Final invitation delivery ownership also remains
+distinct from the confirmed Super Admin scope approval. See the Phase 13 authority and open-decision
+sections in [`AFAQ_RBAC_REMEDIATION_BLUEPRINT.md`](docs/AFAQ_RBAC_REMEDIATION_BLUEPRINT.md).
+
 ## 2. Access Rules
 
 The system follows these rules at all times:
@@ -128,6 +371,12 @@ The system follows these rules at all times:
 - backend `requireRole(...)` must block wrong-role API access
 - service-level ownership checks must block cross-record leakage
 - `ADMIN` preview is an oversight capability, not a merged staff role
+- role identity and institutional context are separate authorization inputs
+- `ADMIN` has one role code; its authority is limited by the institution and assignment that authorize the account
+- `ADMIN` must resolve to explicit `INSTITUTION_WIDE` or `BRANCH_SPECIFIC` assignment; null `branchId` is never the grant
+- no `ORG_ADMIN`, `SCHOOL_ADMIN`, or `MADRASA_ADMIN` role code is introduced by this policy
+- `ACCOUNTANT` with `branchId = null` is not automatically granted organization-wide financial access
+- platform roles remain separate from tenant roles: `SUPER_ADMIN` is not automatically technical staff, and `IT_SECURITY` is not automatically an education or finance administrator
 
 ## 3. Frontend Page Matrix
 
@@ -345,8 +594,8 @@ Accountant access must remain limited to:
 - finance home and finance workspace
 - invoices, payments, receipts, expenses, finance reports
 - finance-related inquiry follow-up
-- branch-scoped finance records when the accountant account is tied to a branch
-- branch-scoped finance inquiries when the accountant account is tied to a branch
+- records within a valid branch or other explicitly represented institutional assignment
+- branch-scoped finance records and inquiries when the accountant account is tied to that branch
 
 Accountant must never gain:
 
@@ -355,6 +604,9 @@ Accountant must never gain:
 - teacher work pages
 - parent family pages
 - cross-branch finance visibility when the account is branch-bound
+- organization-wide finance visibility inferred solely from `branchId = null`
+
+An administrator may manage accountant assignments only inside the school/branch or madrasa context that authorizes that administrator. Assignment changes must be auditable, and accountants cannot change their own role or assignment.
 
 ### Proposed learner scope
 
@@ -416,7 +668,7 @@ Current enforcement already in place:
 - teacher-scoped student detail ownership checks
 - teacher-scoped student export checks
 - accountant-scoped inquiry access by inquiry type
-- accountant-scoped finance access by branch when branch-bound
+- accountant-scoped finance access by branch when branch-bound (coverage is incomplete; see the remediation blueprint)
 - accountant-scoped finance inquiry access by branch when branch-bound
 - integration tests for key forbidden paths
 

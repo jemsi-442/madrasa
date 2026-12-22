@@ -69,6 +69,92 @@ Future<void> reveal(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets(
+    'A phone shows both reading markers without changing the Arabic text',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 840));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await openReader(
+        tester,
+        (path) async => path.endsWith('/chapters') ? chapters : verses,
+        initialChapterId: 1,
+        ayahFrom: 1,
+        ayahTo: 1,
+      );
+      await reveal(tester, 'Go to ayah');
+      await tester.tap(find.text('Go to ayah'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), '1');
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      await tester.pumpAndSettle();
+      for (final label in ['Reading here', 'Selected in tracker', 'Ayah 1:1']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      final arabic = tester.widget<SelectableText>(find.byType(SelectableText));
+      expect(arabic.data, ayah);
+      expect(arabic.textDirection, TextDirection.rtl);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'Jump validates the chapter limit and reveals an already loaded ayah without a request',
+    (tester) async {
+      final paths = <String>[];
+      await openReader(tester, (path) async {
+        paths.add(path);
+        return path.endsWith('/chapters') ? chapters : verses;
+      });
+      await reveal(tester, 'Go to ayah');
+      await tester.tap(find.text('Go to ayah'));
+      await tester.pumpAndSettle();
+      final go = find.widgetWithText(FilledButton, 'Go to ayah');
+      await tester.enterText(find.byType(TextFormField), '8');
+      await tester.tap(go);
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a number from 1 to 7.'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), '1');
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      await tester.pumpAndSettle();
+      expect(find.text('Reading here').hitTestable(), findsOneWidget);
+      expect(find.text('Selected in tracker'), findsNothing);
+      expect(paths, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'Jump fetches only the requested page and never substitutes an absent ayah',
+    (tester) async {
+      final paths = <String>[];
+      await openReader(tester, (path) async {
+        paths.add(path);
+        if (path.endsWith('/chapters')) {
+          return {
+            'chapters': [
+              {'id': 2, 'name_simple': 'Al-Baqarah', 'verses_count': 286},
+            ],
+          };
+        }
+        throw const ApiException('Provider unavailable', 503);
+      }, contentPath: '/api/learner/workspace/quran/content');
+      await reveal(tester, 'Go to ayah');
+      await tester.tap(find.text('Go to ayah'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), '286');
+      await tester.tap(find.widgetWithText(FilledButton, 'Go to ayah'));
+      await tester.pumpAndSettle();
+      expect(paths, hasLength(3));
+      expect(
+        paths.last,
+        '/api/learner/workspace/quran/content/chapters/2/verses?page=29&per_page=10',
+      );
+      expect(find.text('Reading here'), findsNothing);
+      expect(find.byType(SelectableText), findsNothing);
+      await reveal(tester, 'Try again');
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(paths.last, paths[2]);
+    },
+  );
   testWidgets('learner reader uses learner endpoints for chapters and verses', (
     tester,
   ) async {
@@ -154,9 +240,10 @@ void main() {
         requests.add(path);
         return path.contains('/verses?') ? verses : chapters;
       });
-      await tester.tap(find.byTooltip('Search surahs'));
+      await tester.tap(find.text('Choose surah'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'baqarah');
+      expect(find.text('Currently reading'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'AL BAQARAH');
       await tester.pumpAndSettle();
       expect(find.widgetWithText(ListTile, 'Al-Baqarah'), findsOneWidget);
       expect(find.widgetWithText(ListTile, 'Al-Fatihah'), findsNothing);
@@ -182,7 +269,7 @@ void main() {
       }
       return path.contains('/verses?') ? verses : chapters;
     });
-    await tester.tap(find.byTooltip('Search surahs'));
+    await tester.tap(find.text('Choose surah'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), ' 2 ');
     await tester.pumpAndSettle();
@@ -220,18 +307,17 @@ void main() {
       expect(text.textDirection, TextDirection.rtl);
       expect(requests.last, endsWith('/1/verses?page=1&per_page=10'));
       expect(tester.takeException(), isNull);
-      await tester.ensureVisible(find.byType(DropdownButtonFormField<int>));
+      await tester.ensureVisible(find.text('Choose surah'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Search surahs'));
+      await tester.tap(find.text('Choose surah'));
       await tester.pumpAndSettle();
       expect(find.text('Find a surah'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Ali Imran'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'Al-Baqarah'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(DropdownButtonFormField<int>));
-      await tester.pumpAndSettle();
-      expect(find.text('3. Ali Imran'), findsNothing);
-      expect(find.text('2. Al-Baqarah'), findsOneWidget);
+      expect(find.text('1. Al-Fatihah'), findsOneWidget);
     });
   }
 
@@ -252,6 +338,30 @@ void main() {
     expect(find.text(ayah), findsOneWidget);
   });
 
+  testWidgets(
+    'provider connection failure offers retry rather than a setup warning',
+    (tester) async {
+      var offline = true;
+      await openReader(tester, (path) async {
+        if (offline) {
+          throw const ApiException(
+            'Unavailable',
+            503,
+            code: 'QURAN_CONNECTION_UNAVAILABLE',
+          );
+        }
+        return path.endsWith('/chapters') ? chapters : verses;
+      });
+      expect(
+        find.textContaining('could not reach Quran Foundation'),
+        findsOneWidget,
+      );
+      offline = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text(ayah), findsOneWidget);
+    },
+  );
   for (final status in [401, 403]) {
     testWidgets('access failure $status does not offer retry', (tester) async {
       await openReader(tester, (_) async {
@@ -285,10 +395,13 @@ void main() {
         }
         return path.contains('/verses?') ? verses : chapters;
       });
-      await tester.tap(find.byType(DropdownButtonFormField<int>));
+      await tester.tap(find.text('Choose surah'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('2. Al-Baqarah').last);
+      await tester.tap(find.widgetWithText(ListTile, 'Al-Baqarah'));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(secondAttempts, 1);
       expect(find.text(ayah), findsNothing);
       expect(find.text('Loading Quran content...'), findsOneWidget);
       pending.completeError(const ApiException('private', 503));

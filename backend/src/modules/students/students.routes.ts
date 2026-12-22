@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { inviteLearner } from "./learner-invitations";
 
 import { asyncHandler } from "../../shared/utils/async-handler";
 import { authenticate } from "../../shared/middleware/authenticate";
@@ -23,6 +24,11 @@ export const guardiansRouter = Router();
 
 studentsRouter.use(authenticate, requireTenantContext);
 guardiansRouter.use(authenticate, requireTenantContext);
+
+studentsRouter.post('/:id/learner-invitation', requireRole('ADMIN'), asyncHandler(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(201).json({ success: true, data: await inviteLearner(req.authUser!, req.params.id, req.body) });
+}));
 
 studentsRouter.get('/:id/residence', requireRole('ADMIN'), asyncHandler(async (req, res) => {
   res.json({ success: true, data: await readStudentResidence(req.authUser!, req.params.id) });

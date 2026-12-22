@@ -37,11 +37,13 @@ class TeacherCoursesPage extends StatefulWidget {
     this.submit,
     this.update,
     this.upload,
+    this.remove,
   });
   final PageLoader load;
   final Future<dynamic> Function(String, Map<String, dynamic>)? submit;
   final Future<dynamic> Function(String, Map<String, dynamic>)? update;
   final LessonUploader? upload;
+  final PageLoader? remove;
   final String apiBaseUrl;
   final int refreshToken;
   final String? classId;
@@ -566,6 +568,7 @@ class TeacherCoursesPageState extends State<TeacherCoursesPage> {
       course == null && widget.submit != null && widget.update != null
       ? TeacherCourseWorkspace(
           key: authoringKey,
+          remove: widget.remove,
           initialCourseId: authoringLocation?.course['id']?.toString(),
           initialModuleId: authoringLocation?.module['id']?.toString(),
           initialLessonId: authoringLocation?.lessonId,

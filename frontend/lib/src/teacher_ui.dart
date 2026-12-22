@@ -126,12 +126,14 @@ class TeacherData extends StatefulWidget {
     required this.load,
     required this.path,
     required this.builder,
+    this.pendingControls,
     this.refreshToken = 0,
   });
   final PageLoader load;
   final String path;
   final int refreshToken;
   final Widget Function(dynamic data) builder;
+  final Widget? pendingControls;
   @override
   State<TeacherData> createState() => _TeacherDataState();
 }
@@ -151,8 +153,12 @@ class _TeacherDataState extends State<TeacherData> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      PageResult(future: future, onRetry: reload, builder: widget.builder);
+  Widget build(BuildContext context) => PageResult(
+    future: future,
+    onRetry: reload,
+    builder: widget.builder,
+    pendingControls: widget.pendingControls,
+  );
 }
 
 String passageLabel(Map<String, dynamic> session, [String? name]) =>

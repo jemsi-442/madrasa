@@ -11,13 +11,7 @@ import { cancelTimetable, createTimetable, getTimetable } from "./timetable.serv
 import catalog from "./quran-catalog.json";
 import { passageRosterQuery } from "./teacher.schemas";
 import { passageRoster } from "./teacher.service";
-import { env } from "../../config/env";
-import { QuranContentClient } from "./quran-content";
-
-const quranContent = new QuranContentClient({
-  enabled: env.QF_ENABLED, environment: env.QF_ENV,
-  clientId: env.QF_CLIENT_ID, clientSecret: env.QF_CLIENT_SECRET,
-});
+import { quranContent } from "./quran-reader-client";
 
 export const teacherWorkspaceRouter = Router();
 export const classTimetableRouter = Router();

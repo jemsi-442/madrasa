@@ -401,8 +401,8 @@ class _AttendanceRegisterEditorState extends State<AttendanceRegisterEditor> {
         enabled: !busy,
         maxLength: 255,
         decoration: const InputDecoration(
-          labelText: 'Notes',
-          hintText: 'Optional',
+          labelText: 'Family-visible note',
+          hintText: 'Optional reason for this attendance record',
           counterText: '',
         ),
         onChanged: (_) => setState(() {}),

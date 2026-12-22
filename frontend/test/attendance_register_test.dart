@@ -110,6 +110,54 @@ Future<void> markFirstLate(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'compact teacher register shows saved details and filters without writing',
+    (tester) async {
+      screen(tester, 320);
+      final data = registerData();
+      final rows = data['items'] as List;
+      rows[1]['attendance']['reason'] = 'Synthetic note';
+      rows.add({
+        'id': '3',
+        'fullName': 'Test learner',
+        'admissionNo': 'TEST003',
+        'current': false,
+        'recordedElsewhere': true,
+      });
+      await tester.pumpWidget(
+        host(
+          AttendanceRegisterPage(
+            teacherMode: true,
+            initialClassId: '8',
+            load: (path) async => path == '/api/teacher-workspace/classes'
+                ? [
+                    {'id': '8', 'name': 'Form One', 'academicYear': '2026'},
+                  ]
+                : data,
+            submit: (_, _) async => throw StateError('Unexpected write'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DataTable), findsNothing);
+      expect(find.text('Check-in: 07:45'), findsOneWidget);
+      expect(find.text('Recorded by: Teacher Amina'), findsOneWidget);
+      expect(find.text('Notes: Synthetic note'), findsOneWidget);
+      expect(find.text('Recorded in another class'), findsOneWidget);
+      expect(find.text('TEST003 | Previous class member'), findsOneWidget);
+      final search = find.byType(TextFormField);
+      await tester.ensureVisible(search);
+      await tester.enterText(search, 'MIF001');
+      await tester.pumpAndSettle();
+      expect(find.text('Amina Student'), findsOneWidget);
+      expect(find.text('Bilal Student'), findsNothing);
+      expect(
+        tester.widget<AttendanceStatus>(find.byType(AttendanceStatus)).status,
+        isNull,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final width in [320.0, 768.0, 1440.0]) {
     testWidgets('register and editor fit $width', (tester) async {
       screen(tester, width);

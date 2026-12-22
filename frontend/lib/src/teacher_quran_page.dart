@@ -10,6 +10,7 @@ import 'foundation_ui.dart';
 import 'teacher_students_page.dart';
 import 'teacher_ui.dart';
 import 'quran_reader.dart';
+import 'section_heading_band.dart';
 import 'workspace_form_dialog.dart';
 
 class TeacherQuranPage extends StatefulWidget {
@@ -473,30 +474,63 @@ class TeacherQuranPageState extends State<TeacherQuranPage> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (classId.isNotEmpty)
-            Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                onPressed: locked ? null : showPeriodSummary,
-                icon: const Icon(Icons.fact_check_outlined),
-                label: const Text('Period summary'),
-              ),
-            ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: OutlinedButton.icon(
-              onPressed: busy
+          LayoutBuilder(
+            builder: (context, box) {
+              final compact =
+                  box.maxWidth <
+                  720 * MediaQuery.textScalerOf(context).scale(16) / 16;
+              final reader = QuranReaderButton(
+                label: 'Open Quran Reader',
+                subtitle: [
+                  'Surah $surah: ${recordText(chapter['name'])}',
+                  if (from != null)
+                    to == null || to == from ? 'Ayah $from' : 'Ayahs $from-$to',
+                ].join('  |  '),
+                onPressed: busy
+                    ? null
+                    : () => showQuranReader(
+                        context,
+                        widget.load,
+                        initialChapterId: surah,
+                        ayahFrom: from,
+                        ayahTo: to ?? from,
+                      ),
+              );
+              final summary = classId.isEmpty
                   ? null
-                  : () => showQuranReader(
-                      context,
-                      widget.load,
-                      initialChapterId: surah,
-                      ayahFrom: from,
-                      ayahTo: to ?? from,
-                    ),
-              icon: const Icon(Icons.menu_book_outlined),
-              label: const Text('Open Quran Reader'),
-            ),
+                  : OutlinedButton.icon(
+                      onPressed: locked ? null : showPeriodSummary,
+                      icon: const Icon(Icons.fact_check_outlined),
+                      label: const Text('Period summary'),
+                    );
+              const heading = WorkspacePageTitle("Qur'an Tracking");
+              if (compact) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    heading,
+                    reader,
+                    if (summary != null) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: summary,
+                      ),
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  const Expanded(child: heading),
+                  if (summary != null) ...[summary, const SizedBox(width: 12)],
+                  SizedBox(
+                    width: math.min(box.maxWidth * .34, 300.0),
+                    child: reader,
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 16),
           SurfacePanel(
@@ -508,7 +542,7 @@ class TeacherQuranPageState extends State<TeacherQuranPage> {
                     ? 2
                     : 1;
                 final width = (box.maxWidth - (columns - 1) * 14) / columns;
-                return Wrap(
+                final selectors = Wrap(
                   spacing: 14,
                   runSpacing: 18,
                   children: [
@@ -614,6 +648,13 @@ class TeacherQuranPageState extends State<TeacherQuranPage> {
                     ),
                   ],
                 );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SectionHeadingBand('Student and passage'),
+                    selectors,
+                  ],
+                );
               },
             ),
           ),
@@ -661,7 +702,7 @@ class TeacherQuranPageState extends State<TeacherQuranPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const PanelHeading(
+                            const SectionHeadingBand(
                               'Select ayahs',
                               subtitle:
                                   'Tap a start and end ayah to choose a range.',
@@ -783,7 +824,7 @@ class TeacherQuranPageState extends State<TeacherQuranPage> {
                                           label,
                                           style: const TextStyle(
                                             color: muted,
-                                            fontSize: 10,
+                                            fontSize: AfaqDesign.secondarySize,
                                           ),
                                         ),
                                       ),
@@ -804,7 +845,7 @@ class TeacherQuranPageState extends State<TeacherQuranPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const PanelHeading(
+                            const SectionHeadingBand(
                               'Learning history',
                               subtitle:
                                   'Sessions for the selected surah. Corrections remain visible in this history.',
@@ -835,7 +876,7 @@ class TeacherQuranPageState extends State<TeacherQuranPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const PanelHeading('Record a learning session'),
+                        const SectionHeadingBand('Record a learning session'),
                         if (period != null) ...[
                           TeacherNotice(
                             '${period!['subject']} | ${period!['startsAt']}-${period!['endsAt']} | ${period!['learnedOn']}',

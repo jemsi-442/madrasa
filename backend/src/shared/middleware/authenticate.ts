@@ -19,6 +19,7 @@ declare module "express-serve-static-core" {
 }
 
 type AccessTokenPayload = {
+  sid: string;
   ver?: number;
   sub: string;
   orgId: string;
@@ -50,10 +51,15 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
       throw new HttpError(401, "Invalid access token");
     }
     if (!/^\d+$/.test(payload.sub) || !/^\d+$/.test(payload.orgId)) throw new HttpError(401, "Invalid access token");
+    if (typeof payload.sid !== "string" || !/^[a-f0-9]{64}$/.test(payload.sid)) throw new HttpError(401, "Please sign in again");
     const account = await prisma.user.findFirst({ where: { id: BigInt(payload.sub), orgId: BigInt(payload.orgId),
       role: payload.role, status: "ACTIVE", organization: { status: { in: ["ACTIVE", "TRIAL"] } } },
-      select: { authVersion: true, branchId: true } });
+      select: { authVersion: true, branchId: true, refreshTokens: {
+        where: { orgId: BigInt(payload.orgId), tokenHash: payload.sid, revokedAt: null, expiresAt: { gt: new Date() } },
+        select: { id: true }, take: 1,
+      } } });
     if (!account) throw new HttpError(403, "This account is no longer available");
+    if (!account.refreshTokens.length) throw new HttpError(401, "Session is no longer active");
     if (account.authVersion !== (payload.ver ?? 0)) throw new HttpError(401, "Please sign in again");
 
     req.authUser = {

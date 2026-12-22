@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'design_tokens.dart';
+import 'section_heading_band.dart';
 
 /// Read-only curriculum presentation. Mutations stay with the page callbacks.
 class CurriculumDetailPanel extends StatelessWidget {
@@ -9,12 +10,14 @@ class CurriculumDetailPanel extends StatelessWidget {
     required this.child,
     this.icon = Icons.menu_book_outlined,
     this.accent = AfaqDesign.blue,
+    this.bandedHeading = false,
   });
 
   final String title;
   final Widget child;
   final IconData icon;
   final Color accent;
+  final bool bandedHeading;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -23,27 +26,36 @@ class CurriculumDetailPanel extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          color: AfaqDesign.cardTint(accent, .09),
-          child: Row(
-            children: [
-              Icon(icon, color: accent),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    color: AfaqDesign.ink,
+        if (bandedHeading)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
+            child: SectionHeadingBand(title),
+          )
+        else
+          Container(
+            padding: const EdgeInsets.all(18),
+            color: AfaqDesign.cardTint(accent, .09),
+            child: Row(
+              children: [
+                Icon(icon, color: accent),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      color: AfaqDesign.ink,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(18, bandedHeading ? 0 : 18, 18, 18),
+          child: child,
         ),
-        Padding(padding: const EdgeInsets.all(18), child: child),
       ],
     ),
   );
@@ -139,6 +151,7 @@ class SchoolCurriculumDetail extends StatelessWidget {
     final lessons = version['lessons'] as List;
     final classes = CurriculumDetailPanel(
       title: 'Class adoption',
+      bandedHeading: !isAdmin,
       icon: Icons.school_outlined,
       accent: AfaqDesign.green,
       child: Column(
@@ -514,6 +527,7 @@ class SchoolCurriculumDetail extends StatelessWidget {
   }) => !isAdmin && id == 'lessons'
       ? CurriculumDetailPanel(
           title: '$title ($count)',
+          bandedHeading: true,
           icon: icon,
           accent: AfaqDesign.actionGold,
           child: Column(

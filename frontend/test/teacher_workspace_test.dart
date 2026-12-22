@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mif_app/src/admin_theme.dart';
 import 'package:mif_app/src/api_client.dart';
 import 'package:mif_app/src/attendance_register_page.dart';
+import 'package:mif_app/src/section_heading_band.dart';
 import 'package:mif_app/src/teacher_teaching_pages.dart';
 import 'package:mif_app/src/teacher_students_page.dart';
 import 'package:mif_app/src/teacher_quran_page.dart';
@@ -216,6 +217,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Open class'), findsNothing);
+      for (final title in [
+        "Today's teaching",
+        'Quick actions',
+        'Learners to follow up',
+        'Recent learning updates',
+      ]) {
+        expect(find.widgetWithText(SectionHeadingBand, title), findsOneWidget);
+      }
       final action = find.text('Plan & teach');
       await tester.ensureVisible(action);
       await tester.tap(action);
@@ -283,7 +292,7 @@ void main() {
     testWidgets(
       'reader preserves session draft without saving (provider $providerAvailable)',
       (tester) async {
-        screen(tester, 1672);
+        screen(tester, providerAvailable ? 1672 : 390);
         final saves = <Map<String, dynamic>>[];
         final readerRequests = <String>[];
         await tester.pumpWidget(
@@ -317,6 +326,19 @@ void main() {
         );
         await tester.pumpAndSettle();
         await choosePassage(tester);
+        final readerButton = find.widgetWithText(
+          FilledButton,
+          'Open Quran Reader',
+        );
+        expect(readerButton, findsOneWidget);
+        expect(
+          find.descendant(
+            of: readerButton,
+            matching: find.text('Surah 67: Al-Mulk  |  Ayahs 11-15'),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.getSize(readerButton).height, greaterThanOrEqualTo(48));
         await tester.ensureVisible(find.text('Open Quran Reader'));
         await tester.tap(find.text('Open Quran Reader'));
         await tester.pumpAndSettle();
@@ -451,14 +473,49 @@ void main() {
       ]) {
         await tester.pumpWidget(host(page));
         await tester.pumpAndSettle();
+        final title = switch (page) {
+          TeacherClassesPage() => 'My Classes',
+          TeacherStudentsPage() => 'My Students',
+          TeacherQuranPage() => "Qur'an Tracking",
+          AttendanceRegisterPage() => 'Attendance',
+          _ => null,
+        };
+        if (title != null) {
+          expect(
+            find.widgetWithText(WorkspacePageTitle, title),
+            findsOneWidget,
+          );
+          expect(find.byType(WorkspacePageTitle), findsOneWidget);
+        }
         expect(
           tester.takeException(),
           isNull,
           reason: '${page.runtimeType} at $width',
         );
+        if (page is TeacherQuranPage) {
+          for (final title in [
+            'Student and passage',
+            'Select ayahs',
+            'Record a learning session',
+            'Learning history',
+          ]) {
+            expect(
+              find.widgetWithText(SectionHeadingBand, title),
+              findsOneWidget,
+            );
+          }
+        }
       }
       expect(find.text('100%'), findsWidgets);
       expect(find.text('Not yet marked'), findsOneWidget);
+      for (final title in [
+        'Class and date',
+        'Student attendance',
+        'Attendance trend',
+        'Attendance summary',
+      ]) {
+        expect(find.widgetWithText(SectionHeadingBand, title), findsOneWidget);
+      }
     });
   }
   testWidgets('class actions carry class context to the destination', (
@@ -494,6 +551,111 @@ void main() {
     expect(selected, '8');
   });
   testWidgets(
+    'phone directory keeps searched student details and profile action together',
+    (tester) async {
+      screen(tester, 320);
+      final paths = <String>[];
+      await tester.pumpWidget(
+        host(
+          TeacherStudentsPage(
+            load: (path) {
+              paths.add(path);
+              return teacherLoad(path);
+            },
+            submit: (_, _) async => {},
+            onOpen: navigate,
+            initialClassId: '8',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final search = find.widgetWithText(
+        TextFormField,
+        'Search name or student number',
+      );
+      await tester.ensureVisible(search);
+      await tester.enterText(search, 'MIF001');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(
+        paths
+            .map(Uri.parse)
+            .any(
+              (uri) =>
+                  uri.queryParameters['classId'] == '8' &&
+                  uri.queryParameters['search'] == 'MIF001',
+            ),
+        isTrue,
+      );
+      expect(find.byType(DataTable), findsNothing);
+      expect(find.text("Last Qur'an record: Surah 67 | 1-10"), findsOneWidget);
+      expect(find.text('Learning support: Revision practice'), findsOneWidget);
+      final view = find.text('View profile');
+      await tester.ensureVisible(view);
+      await tester.tap(view);
+      await tester.pumpAndSettle();
+      expect(paths, contains('/api/teacher-workspace/students/1'));
+      expect(find.text('Student learning profile'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'compact timetable shows the selected day in time order and opens its class',
+    (tester) async {
+      screen(tester, 320);
+      String? selected;
+      int? destination;
+      await tester.pumpWidget(
+        host(
+          TeacherClassesPage(
+            load: (_) async => [
+              {
+                ...classes.first,
+                'timetable': [
+                  for (final hour in ['11', '08'])
+                    {
+                      'weekday': 1,
+                      'startsAt': '$hour:00',
+                      'endsAt': '$hour:45',
+                      'subject': 'Arabic',
+                    },
+                ],
+              },
+            ],
+            onOpen: (page, {classId, student}) {
+              destination = page;
+              selected = classId;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final picker = find.byType(DropdownButtonFormField<int>);
+      Future<void> choose(String day) async {
+        await tester.ensureVisible(picker);
+        await tester.tap(picker);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(day).last);
+        await tester.pumpAndSettle();
+      }
+
+      await choose('Monday');
+      final early = find.text('08:00 - 08:45');
+      expect(
+        tester.getTopLeft(early).dy,
+        lessThan(tester.getTopLeft(find.text('11:00 - 11:45')).dy),
+      );
+      await tester.ensureVisible(early);
+      await tester.tap(early);
+      expect(destination, 2);
+      expect(selected, '8');
+      await choose('Sunday');
+      expect(find.text('No periods scheduled for Sunday.'), findsOneWidget);
+      expect(early, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'classes summary uses timetable data and quick actions navigate',
     (tester) async {
       screen(tester, 1672);
@@ -512,6 +674,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Total classes'), findsOneWidget);
+      for (final title in [
+        'Assigned classes',
+        'My weekly schedule',
+        'Quick actions',
+      ]) {
+        expect(find.widgetWithText(SectionHeadingBand, title), findsOneWidget);
+      }
       expect(
         find.text('Your teaching groups, courses and weekly timetable.'),
         findsNothing,
@@ -519,6 +688,8 @@ void main() {
       expect(find.text('Total learners'), findsOneWidget);
       expect(find.text('Timetabled subjects'), findsOneWidget);
       expect(find.text('Weekly periods'), findsOneWidget);
+      expect(find.text('Monday'), findsOneWidget);
+      expect(find.text('Day of the week'), findsNothing);
       expect(find.text('Assigned courses'), findsNothing);
       expect(find.text('16'), findsOneWidget);
       expect(

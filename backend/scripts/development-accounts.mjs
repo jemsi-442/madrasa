@@ -1,12 +1,12 @@
 import bcrypt from 'bcryptjs';
+import { schoolStaff } from './demo-school-names.mjs';
 
 const names = {
   'superadmin@afaq.test': ['SUPER_ADMIN', 'Demo Super Admin'],
   'reviewer@afaq.test': ['SUPER_ADMIN', 'Demo Office Reviewer'],
   'it@afaq.test': ['IT_SECURITY', 'Demo IT Officer'],
-  'schooladmin@afaq.test': ['ADMIN', 'Demo School Admin'],
-  'parent@afaq.test': ['PARENT', 'Demo Family Parent'],
-  'quran.teacher@afaq.test': ['TEACHER', 'Demo Quran Teacher'],
+  ...schoolStaff,
+  'parent@afaq.test': ['PARENT', 'Mariam Hassan'],
 };
 
 export function validateDemoAccounts(rows) {

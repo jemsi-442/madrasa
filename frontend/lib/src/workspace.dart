@@ -37,6 +37,8 @@ import 'student_reports_page.dart';
 import 'learner_portal_page.dart';
 import 'learner_courses_page.dart';
 import 'learner_progress_page.dart';
+import 'learner_billing_page.dart';
+import 'learner_updates_page.dart';
 import 'media_player_preview.dart';
 
 class SectionSpec {
@@ -386,12 +388,13 @@ class _WorkspaceVisit {
     this.classId,
     this.student,
     this.childId,
+    this.threadId,
     this.finance,
     this.period,
     this.courseLocation,
   });
   final int index;
-  final String? classId, childId;
+  final String? classId, childId, threadId;
   final Map<String, dynamic>? student;
   final Map<String, dynamic>? period;
   final FinanceDestination? finance;
@@ -404,6 +407,7 @@ class _WorkspaceVisit {
       period?['id'] == other.period?['id'] &&
       period?['learnedOn'] == other.period?['learnedOn'] &&
       childId == other.childId &&
+      threadId == other.threadId &&
       finance?.key == other.finance?.key;
 }
 
@@ -420,7 +424,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   final scaffoldKey = GlobalKey<ScaffoldState>();
   final contentFocus = FocusNode(debugLabel: 'Workspace content');
   int selectedIndex = 0;
-  bool learnerCourseOpen = false;
   int refreshToken = 0;
   bool collapsed = false;
   bool navigating = false;
@@ -435,6 +438,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   String? teachingClassId;
   Map<String, dynamic>? teachingPeriod;
   String? familyChildId;
+  String? familyThreadId;
   FinanceDestination financeDestination = const FinanceDestination(0);
   Map<String, dynamic>? teachingStudent;
   bool openTeachingProfile = false;
@@ -503,14 +507,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         ? coursesKey.currentState!.currentLocation
         : teachingCourseLocation,
     childId: familyChildId,
+    threadId: familyThreadId,
     finance: widget.state.session?.role == 'ACCOUNTANT'
         ? financeDestination
         : null,
   );
 
   bool get canGoBack => visits.isNotEmpty || selectedIndex != 0;
-  String get backTitle =>
-      sections[visits.isEmpty ? 0 : visits.last.index].title;
 
   Future<void> navigate(
     _WorkspaceVisit visit, {
@@ -542,13 +545,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           teachingCourseLocation = null;
         }
         selectedIndex = visit.index;
-        learnerCourseOpen = false;
         teachingClassId = visit.classId;
         teachingStudent = visit.student;
         teachingPeriod = visit.period;
         openTeachingProfile =
             !back && visit.index == 2 && visit.student != null;
         familyChildId = visit.childId;
+        familyThreadId = visit.threadId;
         financeDestination = visit.finance ?? FinanceDestination(visit.index);
         widget.state.rememberSection(sections[selectedIndex].path);
         currentData = loadCurrent();
@@ -571,9 +574,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     home: true,
   );
 
-  void goBack() {
+  Future<void> goBack() async {
     if (scaffoldKey.currentState?.isDrawerOpen ?? false) {
       scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+    if (navigating) return;
+    final messages = messagesKey.currentState;
+    if (messages != null && messages.hasInboxBackStep) {
+      navigating = true;
+      try {
+        await messages.closeThread();
+      } finally {
+        navigating = false;
+      }
       return;
     }
     if (visits.isEmpty) {
@@ -679,6 +693,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (session.role == 'TEACHER' && selectedIndex == 5) {
       return TeacherCoursesPage(
         key: coursesKey,
+        remove: widget.state.remove,
         update: widget.state.update,
         upload: widget.state.uploadLesson,
         submit: widget.state.submit,
@@ -765,7 +780,25 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         submit: widget.state.submit,
         userId: session.userId,
         teacherMode: session.role == 'TEACHER',
+        initialChildId: familyChildId,
+        initialThreadId: familyThreadId,
+        onParentOpen: (page, childId) =>
+            navigate(_WorkspaceVisit(page, childId: childId ?? familyChildId)),
         refreshToken: refreshToken,
+      );
+    }
+    if (session.role == 'LEARNER' && section.path == '/api/learner/announcements') {
+      return PageResult(
+        future: currentData,
+        onRetry: refresh,
+        builder: (data) => LearnerUpdatesPage(notices: recordList(data)),
+      );
+    }
+    if (session.role == 'LEARNER' && section.path == '/api/learner/finance') {
+      return PageResult(
+        future: currentData,
+        onRetry: refresh,
+        builder: (data) => LearnerBillingPage(invoices: recordList(data)),
       );
     }
     if (session.role == 'LEARNER' && section.path == '/api/learner/progress') {
@@ -782,11 +815,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (session.role == 'LEARNER' && selectedIndex == 1) {
       return LearnerCoursesPage(
         embeddedCourses: true,
-        onCourseOpenChanged: (open) {
-          if (mounted && learnerCourseOpen != open) {
-            setState(() => learnerCourseOpen = open);
-          }
-        },
         load: widget.state.load,
         submit: widget.state.submit,
         apiBaseUrl: widget.state.api.baseUrl,
@@ -798,7 +826,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       return LearnerPortalPage(
         key: ValueKey('learner-$selectedIndex'),
         learningLibrary: selectedIndex == 0
-            ? LearnerLearningHome(
+            ? (schedule) => LearnerLearningHome(
+                schedule: schedule,
                 load: widget.state.load,
                 submit: widget.state.submit,
                 apiBaseUrl: widget.state.api.baseUrl,
@@ -815,10 +844,27 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (session.role == 'PARENT') {
       return ParentPortalPage(
         load: widget.state.load,
+        submit: widget.state.submit,
         page: selectedIndex,
         childId: familyChildId,
         refreshToken: refreshToken,
         onChildSelected: (id) => setState(() => familyChildId = id),
+        openTeacherThread: (child, teacher) async {
+          final result = recordMap(
+            await widget.state.submit('/api/family-messages/conversations', {
+              'studentId': child,
+              'contactId': teacher,
+            }),
+          );
+          if (result['id'] == null ||
+              recordMap(result['student'])['id']?.toString() != child ||
+              recordMap(result['contact'])['id']?.toString() != teacher) {
+            throw StateError('Conversation unavailable');
+          }
+          return result['id'].toString();
+        },
+        onThreadReady: (child, thread) =>
+            navigate(_WorkspaceVisit(7, childId: child, threadId: thread)),
         onOpen: (index, {childId}) =>
             navigate(_WorkspaceVisit(index, childId: childId ?? familyChildId)),
       );
@@ -1105,18 +1151,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       onSignOut: requestSignOut,
                       onChangePassword: changePassword,
                     ),
-                  // The course reader owns its back navigation inside this page.
-                  if (!(session.role == 'LEARNER' &&
-                      selectedIndex == 1 &&
-                      learnerCourseOpen))
-                    WorkspaceTrail(
-                      homeTitle: sections.first.title,
-                      pageTitle: section.title,
-                      atHome: selectedIndex == 0,
-                      onHome: goHome,
-                      backTitle: backTitle,
-                      onBack: canGoBack ? goBack : null,
-                    ),
                   Expanded(
                     child: DecoratedBox(
                       decoration: const BoxDecoration(
@@ -1152,7 +1186,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      if (selectedIndex == 0)
+                                      if (selectedIndex == 0 &&
+                                          session.role != 'PARENT' &&
+                                          session.role != 'LEARNER')
                                         Row(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
@@ -1163,15 +1199,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                                                     CrossAxisAlignment.start,
                                                 children: [
                                                   Text(
-                                                    selectedIndex == 0
-                                                        ? session.role ==
-                                                                  'PARENT'
-                                                              ? 'Welcome back, $firstName!'
-                                                              : session.role ==
-                                                                    'TEACHER'
-                                                              ? 'Dashboard'
-                                                              : firstName
-                                                        : section.title,
+                                                    session.role == 'TEACHER'
+                                                        ? 'Dashboard'
+                                                        : firstName,
                                                     style: TextStyle(
                                                       fontFamily:
                                                           AfaqDesign.bodyFont,
@@ -1257,7 +1287,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                                               ),
                                           ],
                                         ),
-                                      if (selectedIndex == 0)
+                                      if (selectedIndex == 0 &&
+                                          session.role != 'PARENT' &&
+                                          session.role != 'LEARNER')
                                         const SizedBox(height: 24),
                                       KeyedSubtree(
                                         key: ValueKey('page-$selectedIndex'),

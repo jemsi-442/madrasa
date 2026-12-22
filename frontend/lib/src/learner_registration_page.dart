@@ -266,6 +266,12 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   ),
                 ],
               ),
+              TextButton(
+                onPressed: () => widget.onNavigate('/activate-learner'),
+                child: const Text(
+                  'Already enrolled at a madrasa? Activate school account',
+                ),
+              ),
               if (widget.state.error != null) ...[
                 const SizedBox(height: 18),
                 FormNotice(widget.state.error!),

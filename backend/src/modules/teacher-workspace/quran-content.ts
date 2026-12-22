@@ -1,6 +1,21 @@
 import { z } from "zod";
+import { Agent, fetch as providerFetch } from "undici";
 import { HttpError } from "../../shared/errors/http-error";
 import catalog from "./quran-catalog.json";
+
+// Give a reachable address time to connect on slower dual-stack networks.
+// Keep this policy scoped to the provider, not the entire Node process.
+const providerAgent = new Agent({
+  autoSelectFamily: true,
+  autoSelectFamilyAttemptTimeout: 1800,
+});
+
+type ProviderOptions = {
+  method?: "POST"; headers: Record<string, string>; body?: string;
+  redirect?: "error"; signal?: AbortSignal;
+};
+type ProviderResponse = Pick<Response, "ok" | "status" | "json">;
+type ProviderHttp = (url: string, options: ProviderOptions) => Promise<ProviderResponse>;
 
 type Config = {
   enabled: boolean;
@@ -51,7 +66,7 @@ export class QuranContentClient {
 
   constructor(
     private readonly config: Config,
-    private readonly http: typeof fetch = fetch,
+    private readonly http: ProviderHttp = (url, options) => providerFetch(url, { ...options, dispatcher: providerAgent }),
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -61,17 +76,21 @@ export class QuranContentClient {
       : { auth: "https://prelive-oauth2.quran.foundation", api: "https://apis-prelive.quran.foundation" };
   }
 
-  private async request(url: string, init: RequestInit) {
-    try {
-      return await this.http(url, {
-        ...init, redirect: "error", signal: AbortSignal.timeout(10000),
-      });
-    } catch {
-      throw new HttpError(503, "Quran content is temporarily unavailable");
+  private async request(url: string, init: ProviderOptions) {
+    for (const timeout of [6000, 10000]) {
+      const signal = AbortSignal.timeout(timeout);
+      try {
+        return await this.http(url, { ...init, redirect: "error", signal });
+      } catch (err) {
+        const cause = err instanceof Error ? err.cause : undefined;
+        const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+        if (!signal.aborted && !["UND_ERR_CONNECT_TIMEOUT", "ETIMEDOUT", "ECONNRESET", "EAI_AGAIN"].includes(String(code))) break;
+      }
     }
+    throw new HttpError(503, "Quran content is temporarily unavailable", { code: "QURAN_CONNECTION_UNAVAILABLE" });
   }
 
-  private async json(response: Response): Promise<unknown> {
+  private async json(response: ProviderResponse): Promise<unknown> {
     try { return await response.json(); }
     catch { throw new HttpError(503, "Quran content is temporarily unavailable"); }
   }
@@ -102,7 +121,7 @@ export class QuranContentClient {
 
   private assertConfigured() {
     if (!this.config.enabled || !this.config.clientId || !this.config.clientSecret) {
-      throw new HttpError(503, "Quran content is not configured");
+      throw new HttpError(503, "Quran content is not configured", { code: "QURAN_NOT_CONFIGURED" });
     }
   }
 

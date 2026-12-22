@@ -2,11 +2,13 @@ import 'design_tokens.dart';
 import 'package:flutter/material.dart';
 import 'admin_forms.dart';
 import 'dashboard_components.dart';
+import 'course_section_heading.dart';
 import 'foundation_ui.dart';
 import 'learner_lesson_reader.dart';
 import 'learning_page.dart';
 import 'learning_library_ui.dart';
 import 'lesson_media_viewer.dart';
+import 'section_heading_band.dart';
 import 'teacher_ui.dart';
 
 bool courseIsAvailable(dynamic state) => state == 'OPEN' || state == 'PREVIEW';
@@ -103,70 +105,75 @@ class _LearnerCoursesPageState extends State<LearnerCoursesPage> {
     );
   }
 
-  Widget card(Map<String, dynamic> course) => SurfacePanel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        CourseCover(
-          subject: recordText(recordMap(course['subject'])['name']),
-          lessons: recordNumber(
-            recordMap(course['progress'])['totalLessons'],
-          ).toInt(),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          recordText(course['title']),
-          style: const TextStyle(
-            fontSize: 21,
-            fontWeight: FontWeight.w700,
-            color: ink,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          recordText(course['summary']),
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: muted),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          recordText(
-            recordMap(course['primaryInstructor'])['fullName'],
-            'Instructor not assigned',
-          ),
-          style: const TextStyle(color: muted, fontSize: 12),
-        ),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+  Widget card(Map<String, dynamic> course, {required bool alignFooter}) =>
+      SurfacePanel(
+        key: ValueKey('course-card-${course['id']}'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TeacherTag(
-              courseAccessLabel(course['accessState']),
-              color: courseIsAvailable(course['accessState']) ? forest : gold,
+            CourseCover(
+              subject: recordText(recordMap(course['subject'])['name']),
+              lessons: recordNumber(
+                recordMap(course['progress'])['totalLessons'],
+              ).toInt(),
             ),
-            if (course['level'] != null)
-              TeacherTag(recordText(course['level'])),
-            if (course['accessState'] == 'PAYWALL' &&
-                course['priceAmount'] != null)
-              TeacherTag(
-                '${course['currency']} ${course['priceAmount']}',
-                color: gold,
+            const SizedBox(height: 16),
+            Text(
+              recordText(course['title']),
+              style: const TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w700,
+                color: ink,
               ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              recordText(course['summary']),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: muted),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              recordText(
+                recordMap(course['primaryInstructor'])['fullName'],
+                'Instructor not assigned',
+              ),
+              style: const TextStyle(color: muted, fontSize: 12),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                TeacherTag(
+                  courseAccessLabel(course['accessState']),
+                  color: courseIsAvailable(course['accessState'])
+                      ? forest
+                      : gold,
+                ),
+                if (course['level'] != null)
+                  TeacherTag(recordText(course['level'])),
+                if (course['accessState'] == 'PAYWALL' &&
+                    course['priceAmount'] != null)
+                  TeacherTag(
+                    '${course['currency']} ${course['priceAmount']}',
+                    color: gold,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            if (alignFooter) const Spacer(),
+            progress(course),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () => openCourse(course),
+              icon: const Icon(Icons.arrow_forward, size: AfaqDesign.iconSmall),
+              label: const Text('View lessons'),
+            ),
           ],
         ),
-        const SizedBox(height: 20),
-        progress(course),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: () => openCourse(course),
-          icon: const Icon(Icons.arrow_forward, size: AfaqDesign.iconSmall),
-          label: const Text('View lessons'),
-        ),
-      ],
-    ),
-  );
+      );
 
   @override
   Widget build(BuildContext context) => selectedCourse != null
@@ -246,10 +253,11 @@ class _LearnerCoursesPageState extends State<LearnerCoursesPage> {
             const SizedBox(height: 22),
           ],
           if (subjects.isNotEmpty) ...[
-            const PanelHeading(
+            const CourseSectionHeading(
               'Browse by subject',
-              subtitle: 'Choose a subject to filter your learning library.',
+              icon: Icons.category_outlined,
             ),
+            const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, box) {
                 final columns = box.maxWidth >= 900
@@ -411,11 +419,12 @@ class _LearnerCoursesPageState extends State<LearnerCoursesPage> {
             ),
           ),
           const SizedBox(height: 18),
-          PanelHeading(
+          CourseSectionHeading(
             'My Subjects & Courses',
-            subtitle:
-                '${rows.length} of ${courses.length} published courses in your learning programme',
+            icon: Icons.menu_book_outlined,
+            action: TeacherTag('${rows.length} of ${courses.length} courses'),
           ),
+          const SizedBox(height: 12),
           if (rows.isEmpty)
             SurfacePanel(
               child: EmptyRecords(
@@ -427,20 +436,43 @@ class _LearnerCoursesPageState extends State<LearnerCoursesPage> {
           else if (grid)
             LayoutBuilder(
               builder: (context, size) {
-                final columns = size.maxWidth >= 1100
+                final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+                final columns = size.maxWidth >= 1100 * scale
                     ? 3
-                    : size.maxWidth >= 660
+                    : size.maxWidth >= 660 * scale
                     ? 2
                     : 1;
-                return Wrap(
-                  spacing: 18,
-                  runSpacing: 18,
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final course in rows)
-                      SizedBox(
-                        width: (size.maxWidth - (columns - 1) * 18) / columns,
-                        child: card(course),
-                      ),
+                    for (var i = 0; i < rows.length; i += columns) ...[
+                      if (i > 0) const SizedBox(height: 16),
+                      if (columns == 1)
+                        card(rows[i], alignFooter: false)
+                      else
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (
+                                var column = 0;
+                                column < columns;
+                                column++
+                              ) ...[
+                                if (column > 0) const SizedBox(width: 16),
+                                Expanded(
+                                  child: i + column < rows.length
+                                      ? card(
+                                          rows[i + column],
+                                          alignFooter: true,
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                    ],
                   ],
                 );
               },
@@ -501,6 +533,7 @@ class LearnerLearningHome extends StatefulWidget {
     required this.submit,
     required this.apiBaseUrl,
     required this.onBrowse,
+    this.schedule,
     this.refreshToken = 0,
     this.surfaceBuilder,
   });
@@ -508,6 +541,7 @@ class LearnerLearningHome extends StatefulWidget {
   final PageSubmitter submit;
   final String apiBaseUrl;
   final VoidCallback onBrowse;
+  final Widget? schedule;
   final int refreshToken;
   final LessonMediaBuilder? surfaceBuilder;
   @override
@@ -540,126 +574,254 @@ class _LearnerLearningHomeState extends State<LearnerLearningHome> {
     load: widget.load,
     path: '/api/learner/courses',
     refreshToken: widget.refreshToken + changes,
+    pendingControls: widget.schedule,
     builder: (raw) {
-      final courses = recordList(raw), resume = courseToResume(recordList(raw));
+      final courses = recordList(raw);
+      final resume = courseToResume(courses);
+      final ready = SurfacePanel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SectionHeadingBand('Ready to learn'),
+            if (resume == null)
+              const EmptyRecords(
+                'No lesson is ready to start. Check your learning library below.',
+              )
+            else
+              _HomeLessonPreview(
+                course: resume,
+                onStart: () => open(resume, resume: true),
+              ),
+          ],
+        ),
+      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const LearningWelcome(
-            title: 'Make room for discovery.',
-            subtitle:
-                'Your subjects, lessons and next steps, all in one place.',
-          ),
-          const SizedBox(height: 18),
-          if (resume != null) ...[
-            ContinueCourseCard(
-              course: resume,
-              onResume: () => open(resume, resume: true),
-            ),
-            const SizedBox(height: 18),
-          ],
-          Padding(
-            padding: const EdgeInsets.only(bottom: 18),
-            child: Wrap(
-              spacing: 18,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
+          if (widget.schedule == null)
+            ready
+          else
+            PanelColumns(first: ready, firstFlex: 2, second: widget.schedule!),
+          const SizedBox(height: 16),
+          SurfacePanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
+                SectionHeadingBand(
                   'Your learning library',
-                  style: TextStyle(
-                    fontSize: 20,
-                    color: ink,
-                    fontWeight: FontWeight.w700,
+                  action: TextButton.icon(
+                    onPressed: widget.onBrowse,
+                    icon: const Icon(Icons.arrow_forward),
+                    label: const Text('All courses'),
                   ),
                 ),
-                TextButton.icon(
-                  onPressed: widget.onBrowse,
-                  icon: const Icon(
-                    Icons.arrow_forward,
-                    size: AfaqDesign.iconSmall,
+                if (courses.isEmpty)
+                  const EmptyRecords(
+                    'Published courses will appear here when your school makes them available.',
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      final width = box.maxWidth >= 760
+                          ? (box.maxWidth - 14) / 2
+                          : box.maxWidth;
+                      return Wrap(
+                        spacing: 14,
+                        runSpacing: 12,
+                        children: [
+                          for (final (i, course) in courses.take(4).indexed)
+                            SizedBox(
+                              width: width,
+                              child: _HomeLibraryTile(
+                                course: course,
+                                accent: i.isEven
+                                    ? blue
+                                    : const Color(0xFF8054BA),
+                                onOpen: () => open(course),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
-                  label: const Text('All courses'),
-                ),
               ],
             ),
           ),
-          if (courses.isEmpty)
-            const EmptyRecords(
-              'Published courses will appear here when your school makes them available.',
-            )
-          else
-            LayoutBuilder(
-              builder: (context, box) {
-                final columns = box.maxWidth >= 540 ? 2 : 1;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    for (final course in courses.take(4))
-                      SizedBox(
-                        width: (box.maxWidth - (columns - 1) * 12) / columns,
-                        child: Material(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          child: InkWell(
-                            key: ValueKey('home-course-${course['id']}'),
-                            onTap: () => open(course),
-                            borderRadius: BorderRadius.circular(14),
-                            child: Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  CourseCover(
-                                    subject: recordText(
-                                      recordMap(course['subject'])['name'],
-                                    ),
-                                    lessons: recordNumber(
-                                      recordMap(
-                                        course['progress'],
-                                      )['totalLessons'],
-                                    ).toInt(),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      4,
-                                      12,
-                                      4,
-                                      6,
-                                    ),
-                                    child: Text(
-                                      recordText(course['title']),
-                                      style: const TextStyle(
-                                        color: ink,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: Text(
-                                      courseAccessLabel(course['accessState']),
-                                      style: const TextStyle(
-                                        color: muted,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
         ],
       );
     },
   );
+}
+
+class _HomeLessonPreview extends StatelessWidget {
+  const _HomeLessonPreview({required this.course, required this.onStart});
+  final Map<String, dynamic> course;
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = recordMap(course['progress']);
+    final done = recordNumber(progress['completedLessons']).toInt();
+    final total = recordNumber(progress['totalLessons']).toInt();
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TeacherTag(courseAccessLabel(course['accessState'])),
+        const SizedBox(height: 8),
+        Text(
+          recordText(course['title']),
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            color: ink,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        Text(
+          'Next: ${recordText(recordMap(course['resumeLesson'])['title'])}',
+          style: const TextStyle(color: muted),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          '$done of $total lessons completed',
+          style: const TextStyle(color: muted),
+        ),
+        const SizedBox(height: 6),
+        LinearProgressIndicator(
+          value: (recordNumber(progress['progressPercent']) / 100).clamp(0, 1),
+          color: forest,
+          backgroundColor: line,
+          minHeight: 7,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        const SizedBox(height: 14),
+        FilledButton.icon(
+          key: const ValueKey('resume-course'),
+          onPressed: onStart,
+          icon: const Icon(Icons.play_arrow),
+          label: Text(done > 0 ? 'Resume lesson' : 'Start learning'),
+        ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth < 440) return details;
+        return Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: Container(
+                height: 172,
+                decoration: BoxDecoration(
+                  gradient: AfaqDesign.cardGradient(forest),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                alignment: Alignment.center,
+                child: const ExcludeSemantics(
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(
+                        Icons.laptop_chromebook_rounded,
+                        size: 100,
+                        color: forest,
+                      ),
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 9),
+                        child: Icon(
+                          Icons.menu_book_rounded,
+                          size: 40,
+                          color: forest,
+                        ),
+                      ),
+                      Positioned(
+                        right: 0,
+                        bottom: 5,
+                        child: CircleAvatar(
+                          radius: 15,
+                          backgroundColor: gold,
+                          child: Icon(Icons.play_arrow, color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 18),
+            Expanded(flex: 3, child: details),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _HomeLibraryTile extends StatelessWidget {
+  const _HomeLibraryTile({
+    required this.course,
+    required this.accent,
+    required this.onOpen,
+  });
+  final Map<String, dynamic> course;
+  final Color accent;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final subject = recordText(recordMap(course['subject'])['name'], '');
+    final count = recordNumber(
+      recordMap(course['progress'])['totalLessons'],
+    ).toInt();
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        side: const BorderSide(color: line),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: InkWell(
+        key: ValueKey('home-course-${course['id']}'),
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: accent.withValues(alpha: .10),
+                child: Icon(Icons.menu_book_rounded, color: accent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      recordText(course['title']),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: ink,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (subject.isNotEmpty && subject != course['title'])
+                      Text(subject, style: const TextStyle(color: muted)),
+                    Text(
+                      '$count ${count == 1 ? 'lesson' : 'lessons'}',
+                      style: const TextStyle(color: muted),
+                    ),
+                  ],
+                ),
+              ),
+              if (MediaQuery.sizeOf(context).width >= 1200)
+                const Padding(
+                  padding: EdgeInsets.only(left: 8),
+                  child: Text('View course'),
+                ),
+              const Icon(Icons.chevron_right, color: ink),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class CourseCurriculumPage extends StatefulWidget {
@@ -696,6 +858,7 @@ class _CourseCurriculumPageState extends State<CourseCurriculumPage> {
       MaterialPageRoute(
         builder: (context) => LearnerLessonReader(
           id: id,
+          openVideoOnLoad: true,
           load: widget.load,
           submit: widget.submit,
           apiBaseUrl: widget.apiBaseUrl,
@@ -751,7 +914,10 @@ class _CourseCurriculumPageState extends State<CourseCurriculumPage> {
         final first = lessons
             .where((row) => courseIsAvailable(row['accessState']))
             .firstOrNull;
-        final target = requested ?? next ?? first;
+        // Do not silently start a different lesson when a resume hint is stale.
+        final target = widget.resumeLessonId != null
+            ? requested
+            : next ?? first;
         if (target != null) {
           return LearnerLessonReader(
             key: ValueKey('course-reader-${widget.id}'),

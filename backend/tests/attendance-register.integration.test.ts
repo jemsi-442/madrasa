@@ -1,20 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { env } from "../src/config/env";
 import { prisma } from "../src/shared/db/prisma";
 import { api } from "./helpers/api-client";
 import { schoolDate } from "../src/modules/attendance/register.service";
+
+const sessions = schoolFixtureSessions();
 
 describe("daily attendance register", () => {
   let orgId: bigint, otherOrg: bigint, adminId: bigint, teacherId: bigint;
   let classId: bigint, otherClass: bigint, privateClass: bigint;
   let first: bigint, second: bigint, outsider: bigint;
-  const token = (role = "ADMIN") => jwt.sign({
+  const token = (role = "ADMIN") => sessions.token({
     sub: (role === "TEACHER" ? teacherId : adminId).toString(), orgId: orgId.toString(),
     role, type: "access",
-  }, env.JWT_SECRET, { expiresIn: "10m" });
+  });
   const read = (date: string, group = classId, role = "ADMIN", history = false) =>
     api.get(`/api/attendance/register${history ? "/history" : ""}?classId=${group}&date=${date}`)
       .set("Authorization", `Bearer ${token(role)}`);
@@ -44,8 +45,10 @@ describe("daily attendance register", () => {
       if (index === 1) second = student.id;
       if (index === 2) outsider = student.id;
     }
+    await sessions.start(adminId, teacherId);
   });
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: [orgId, otherOrg].filter(Boolean) } };
     await prisma.attendanceRecord.deleteMany({ where });
     await prisma.auditLog.deleteMany({ where });

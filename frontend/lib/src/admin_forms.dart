@@ -27,19 +27,22 @@ class AdminField {
     this.required = true,
     this.kind = 'text',
     this.options,
+    this.optionsSearchLabel,
     this.lookupPath,
     this.lookupLabel = 'fullName',
     this.lookupSubtitle,
     this.initial,
     this.initialLocation,
     this.minLength,
+    this.maxLength,
   });
   final String name, label, kind, lookupLabel;
   final bool required;
   final Map<String, String>? options;
+  final String? optionsSearchLabel;
   final String? lookupPath, lookupSubtitle, initial;
   final Map<String, String>? initialLocation;
-  final int? minLength;
+  final int? minLength, maxLength;
 }
 
 Future<bool> showAdminForm(
@@ -258,6 +261,12 @@ class _AdminFormState extends State<_AdminForm> {
                               ],
                             ),
                           )
+                        : f.options != null && f.optionsSearchLabel != null
+                        ? _SearchableOptions(
+                            field: f,
+                            enabled: !busy,
+                            onChanged: (id) => values[f.name] = id ?? '',
+                          )
                         : f.options != null
                         ? DropdownButtonFormField<String>(
                             initialValue: f.initial,
@@ -304,6 +313,7 @@ class _AdminFormState extends State<_AdminForm> {
                                 ? TextInputType.emailAddress
                                 : TextInputType.text,
                             maxLines: f.kind == 'notes' ? 3 : 1,
+                            maxLength: f.maxLength,
                             decoration: InputDecoration(
                               labelText:
                                   '${f.label}${f.required ? '' : ' (optional)'}',
@@ -410,6 +420,90 @@ class _AdminFormState extends State<_AdminForm> {
         ),
       ],
     ),
+  );
+}
+
+class _SearchableOptions extends StatefulWidget {
+  const _SearchableOptions({
+    required this.field,
+    required this.enabled,
+    required this.onChanged,
+  });
+  final AdminField field;
+  final bool enabled;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  State<_SearchableOptions> createState() => _SearchableOptionsState();
+}
+
+class _SearchableOptionsState extends State<_SearchableOptions> {
+  String query = '';
+
+  @override
+  Widget build(BuildContext context) => FormField<String>(
+    initialValue: widget.field.initial,
+    validator: (id) => widget.field.required && id == null
+        ? 'Choose ${widget.field.label.toLowerCase()}'
+        : null,
+    autovalidateMode: AutovalidateMode.onUserInteraction,
+    builder: (field) {
+      final options = widget.field.options!;
+      void select(String? id) {
+        FocusScope.of(context).unfocus();
+        field.didChange(id);
+        widget.onChanged(id);
+        query = '';
+      }
+
+      if (field.value != null) {
+        return ListTile(
+          leading: const Icon(Icons.check_circle_outline, color: forest),
+          title: Text(options[field.value] ?? ''),
+          subtitle: Text('Selected ${widget.field.label.toLowerCase()}'),
+          trailing: TextButton(
+            onPressed: widget.enabled ? () => select(null) : null,
+            child: const Text('Change'),
+          ),
+        );
+      }
+      final matches = options.entries
+          .where((entry) => entry.value.toLowerCase().contains(query))
+          .toList();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            enabled: widget.enabled,
+            decoration: InputDecoration(
+              labelText: widget.field.optionsSearchLabel,
+              prefixIcon: const Icon(Icons.search),
+              errorText: field.errorText,
+            ),
+            onChanged: (text) =>
+                setState(() => query = text.trim().toLowerCase()),
+          ),
+          if (matches.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('No matches. Try another name or number.'),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 220),
+              child: ListView.builder(
+                primary: false,
+                shrinkWrap: true,
+                itemCount: matches.length,
+                itemBuilder: (_, i) => ListTile(
+                  title: Text(matches[i].value),
+                  onTap: widget.enabled ? () => select(matches[i].key) : null,
+                ),
+              ),
+            ),
+        ],
+      );
+    },
   );
 }
 

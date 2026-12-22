@@ -5,6 +5,7 @@ import 'dashboard_components.dart';
 import 'foundation_ui.dart';
 import 'teacher_ui.dart';
 import 'teacher_classes_components.dart';
+import 'section_heading_band.dart';
 
 class TeacherOverviewPage extends StatelessWidget {
   const TeacherOverviewPage({
@@ -86,7 +87,7 @@ class TeacherOverviewPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  PanelHeading(
+                  SectionHeadingBand(
                     "Today's teaching",
                     subtitle: shortDate(data['date']),
                   ),
@@ -216,7 +217,7 @@ class TeacherOverviewPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const PanelHeading('Quick actions'),
+                  const SectionHeadingBand('Quick actions'),
                   for (final (title, subtitle, icon, color, page) in [
                     (
                       'Take attendance',
@@ -298,7 +299,7 @@ class TeacherOverviewPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  PanelHeading(
+                  SectionHeadingBand(
                     'Learners to follow up',
                     action: TextButton(
                       onPressed: () => onOpen(2),
@@ -344,7 +345,7 @@ class TeacherOverviewPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  PanelHeading(
+                  SectionHeadingBand(
                     'Recent learning updates',
                     action: TextButton(
                       onPressed: () => onOpen(3),
@@ -512,6 +513,17 @@ class TeacherClassesPage extends StatelessWidget {
         for (final c in classes)
           for (final s in recordList(c['timetable'])) {...s, 'class': c},
       ];
+      Widget entry(Map<String, dynamic> slot) {
+        final group = recordMap(slot['class']);
+        return TeacherScheduleEntry(
+          onOpen: () => onOpen(2, classId: '${group['id']}'),
+          className: recordText(group['name']),
+          subject: recordText(slot['subject']),
+          time: '${slot['startsAt']} - ${slot['endsAt']}',
+          room: recordText(slot['room'], ''),
+        );
+      }
+
       final times = slots.map((s) => '${s['startsAt']}').toSet().toList()
         ..sort();
       final subjects = slots
@@ -527,6 +539,7 @@ class TeacherClassesPage extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const WorkspacePageTitle('My Classes'),
           MetricRow(
             children: [
               TeacherMetric(
@@ -560,6 +573,7 @@ class TeacherClassesPage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 24),
+          const SectionHeadingBand('Assigned classes'),
           if (classes.isEmpty)
             const SurfacePanel(
               child: EmptyRecords(
@@ -736,7 +750,7 @@ class TeacherClassesPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const PanelHeading(
+                const SectionHeadingBand(
                   'My weekly schedule',
                   subtitle: 'Recurring timetable | Tanzania time (EAT)',
                 ),
@@ -746,110 +760,95 @@ class TeacherClassesPage extends StatelessWidget {
                   )
                 else
                   LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: constraints.maxWidth < 1100
-                            ? 1100
-                            : constraints.maxWidth,
-                        child: Table(
-                          columnWidths: const {0: FixedColumnWidth(72)},
-                          children: [
-                            TableRow(
-                              children: [
-                                const Padding(
-                                  padding: EdgeInsets.all(10),
+                    builder: (context, constraints) {
+                      final scale =
+                          MediaQuery.textScalerOf(context).scale(14) / 14;
+                      if (constraints.maxWidth / scale < 1100) {
+                        return TeacherDaySchedule(
+                          slots: slots,
+                          buildEntry: entry,
+                        );
+                      }
+                      return Table(
+                        columnWidths: const {0: FixedColumnWidth(72)},
+                        children: [
+                          TableRow(
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.all(10),
+                                child: Text(
+                                  'Time',
+                                  style: TextStyle(color: muted),
+                                ),
+                              ),
+                              for (final day in teachingDays)
+                                Padding(
+                                  padding: const EdgeInsets.all(10),
                                   child: Text(
-                                    'Time',
-                                    style: TextStyle(color: muted),
+                                    day,
+                                    style: const TextStyle(
+                                      color: muted,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
-                                for (final day in teachingDays)
+                            ],
+                          ),
+                          for (final time in times)
+                            TableRow(
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: 20,
+                                    left: 10,
+                                  ),
+                                  child: Text(
+                                    time,
+                                    style: const TextStyle(
+                                      color: muted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                                for (var day = 1; day <= 7; day++)
                                   Padding(
-                                    padding: const EdgeInsets.all(10),
-                                    child: Text(
-                                      day,
-                                      style: const TextStyle(
-                                        color: muted,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
+                                    padding: const EdgeInsets.all(4),
+                                    child: Container(
+                                      constraints: const BoxConstraints(
+                                        minHeight: 90,
+                                      ),
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            slots.any(
+                                              (s) =>
+                                                  s['weekday'] == day &&
+                                                  s['startsAt'] == time,
+                                            )
+                                            ? const Color(0xFFEAF2FC)
+                                            : const Color(0xFFF6F7F9),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          for (final s in slots.where(
+                                            (s) =>
+                                                s['weekday'] == day &&
+                                                s['startsAt'] == time,
+                                          ))
+                                            entry(s),
+                                        ],
                                       ),
                                     ),
                                   ),
                               ],
                             ),
-                            for (final time in times)
-                              TableRow(
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      top: 20,
-                                      left: 10,
-                                    ),
-                                    child: Text(
-                                      time,
-                                      style: const TextStyle(
-                                        color: muted,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                  for (var day = 1; day <= 7; day++)
-                                    Padding(
-                                      padding: const EdgeInsets.all(4),
-                                      child: Container(
-                                        constraints: const BoxConstraints(
-                                          minHeight: 90,
-                                        ),
-                                        padding: const EdgeInsets.all(10),
-                                        decoration: BoxDecoration(
-                                          color:
-                                              slots.any(
-                                                (s) =>
-                                                    s['weekday'] == day &&
-                                                    s['startsAt'] == time,
-                                              )
-                                              ? const Color(0xFFEAF2FC)
-                                              : const Color(0xFFF6F7F9),
-                                          borderRadius: BorderRadius.circular(
-                                            8,
-                                          ),
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            for (final s in slots.where(
-                                              (s) =>
-                                                  s['weekday'] == day &&
-                                                  s['startsAt'] == time,
-                                            ))
-                                              TeacherScheduleEntry(
-                                                onOpen: () => onOpen(
-                                                  2,
-                                                  classId:
-                                                      '${recordMap(s['class'])['id']}',
-                                                ),
-                                                className: recordText(
-                                                  recordMap(s['class'])['name'],
-                                                ),
-                                                subject: recordText(
-                                                  s['subject'],
-                                                ),
-                                                time:
-                                                    '${s['startsAt']} - ${s['endsAt']}',
-                                                room: recordText(s['room'], ''),
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
+                        ],
+                      );
+                    },
                   ),
               ],
             ),

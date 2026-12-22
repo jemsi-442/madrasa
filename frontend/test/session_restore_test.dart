@@ -242,16 +242,21 @@ void main() {
       'mif.page:https://school.test:17:TEACHER',
       '/api/admin/overview',
     );
+    final paths = <String>[];
     final state = stateFor(
-      (request) async => request.url.path.endsWith('/refresh')
-          ? sessionResponse()
-          : http.Response('{"data":{}}', 200),
+      (request) async {
+        paths.add(request.url.path);
+        return request.url.path.endsWith('/refresh')
+            ? sessionResponse()
+            : http.Response('{"data":{}}', 200);
+      },
       storage: storage,
     );
     addTearDown(state.dispose);
     await tester.pumpWidget(MifApp(state: state, layout: AppLayout.website));
     await tester.pumpAndSettle();
-    expect(find.text('Teacher Amina'), findsOneWidget);
+    expect(paths, contains('/api/teacher-workspace/overview'));
+    expect(paths, isNot(contains('/api/admin/overview')));
     expect(find.text('Donations'), findsNothing);
     expect(tester.takeException(), isNull);
   });

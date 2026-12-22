@@ -6,6 +6,31 @@ import 'package:http/testing.dart';
 import 'package:mif_app/src/api_client.dart';
 
 void main() {
+  test('delete exposes the protected-lesson conflict to the editor', () async {
+    final api = MifApiClient(
+      baseUrl: 'https://school.test',
+      client: MockClient((request) async {
+        expect(request.method, 'DELETE');
+        return http.Response(
+          jsonEncode({
+            'message': 'This lesson has recorded learner activity.',
+            'errors': {'code': 'LESSON_HAS_ACTIVITY'},
+          }),
+          409,
+        );
+      }),
+    );
+    await expectLater(
+      api.request('/api/courses/lessons/3', method: 'DELETE'),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.code,
+          'code',
+          'LESSON_HAS_ACTIVITY',
+        ),
+      ),
+    );
+  });
   test('login sends assigned credentials and reads the role', () async {
     final client = MockClient((request) async {
       expect(request.method, 'POST');

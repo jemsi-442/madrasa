@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mif_app/src/admin_theme.dart';
 import 'package:mif_app/src/api_client.dart';
 import 'package:mif_app/src/assessments_page.dart';
+import 'package:mif_app/src/section_heading_band.dart';
 import 'package:mif_app/src/parent_academics.dart';
 import 'package:mif_app/src/workspace.dart';
 
@@ -196,6 +197,14 @@ void main() {
       await tester.pumpWidget(host(f));
       await tester.pumpAndSettle();
       expect(find.text('Total assessments'), findsOneWidget);
+      expect(
+        find.widgetWithText(SectionHeadingBand, 'New assessment'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(SectionHeadingBand, 'My assessments'),
+        findsOneWidget,
+      );
       expect(find.text('On this page'), findsNWidgets(3));
       expect(find.text('Overdue'), findsNothing);
       expect(find.text('Average score'), findsNothing);
@@ -217,6 +226,7 @@ void main() {
     expect(find.text('Create assessment'), findsNothing);
     expect(find.text('New assessment'), findsNothing);
     expect(find.text('Assessment review queue'), findsOneWidget);
+    expect(find.byType(SectionHeadingBand), findsNothing);
   });
   testWidgets(
     'record tabs preserve class scope and empty filters can be cleared',
@@ -268,7 +278,34 @@ void main() {
     ) async {
       screen(tester, width);
       final f = Fixture();
-      await opened(tester, f);
+      await tester.pumpWidget(host(f));
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('assessment-card-1'));
+      if (width < 820) {
+        expect(find.byType(DataTable), findsNothing);
+        for (final label in [
+          'Wudu practical',
+          'Level 2A / Fiqh',
+          'Learners: 2',
+          'Draft',
+          'Open',
+        ]) {
+          expect(
+            find.descendant(of: card, matching: find.text(label)),
+            findsOneWidget,
+          );
+        }
+      } else {
+        expect(card, findsNothing);
+        expect(find.byType(DataTable), findsOneWidget);
+      }
+      await click(tester, 'Open');
+      expect(f.loads.last, '/api/assessments/1');
+      expect(f.writes, isEmpty);
+      expect(
+        find.widgetWithText(SectionHeadingBand, 'Scores and feedback'),
+        findsOneWidget,
+      );
       expect(find.text('Save draft'), findsOneWidget);
       expect(
         find.descendant(of: find.byType(Dialog), matching: find.byType(Chip)),
@@ -447,17 +484,23 @@ void main() {
     'parent empty state has no invented grade and zero is a real result',
     (tester) async {
       screen(tester, 1440);
-      await tester.pumpWidget(parentHost((_) async => academics(empty: true)));
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining('No published assessment results'),
-        findsOneWidget,
+      final loads = <String>[];
+      await tester.pumpWidget(
+        parentHost((path) async {
+          loads.add(path);
+          return academics(empty: true);
+        }),
       );
-      expect(find.text('Not available'), findsNWidgets(2));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No published results for'), findsOneWidget);
+      expect(find.text('\u2014'), findsNWidgets(3));
+      await click(tester, 'Refresh results');
+      expect(loads, hasLength(2));
+      expect(loads.first, loads.last);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(parentHost((_) async => academics(score: 0)));
       await tester.pumpAndSettle();
-      expect(find.text('Not available'), findsNothing);
+      expect(find.text('\u2014'), findsNothing);
       expect(find.text('0%'), findsWidgets);
     },
   );
@@ -470,16 +513,14 @@ void main() {
         path.contains('/5/') ? pending.future : academics();
     await tester.pumpWidget(parentHost(load));
     await tester.pumpAndSettle();
+    await click(tester, 'Assessment history (1)');
     expect(find.text('Correct sequence'), findsOneWidget);
     await tester.pumpWidget(parentHost(load, child: '5'));
     await tester.pump();
     expect(find.text('Correct sequence'), findsNothing);
     pending.complete(academics(empty: true));
     await tester.pumpAndSettle();
-    expect(
-      find.textContaining('No published assessment results'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('No published results for'), findsOneWidget);
   });
   testWidgets('assessment pagination fetches the next server page', (
     tester,

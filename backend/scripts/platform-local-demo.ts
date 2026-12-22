@@ -153,8 +153,8 @@ async function runDemo(directory: string) {
     const org = await db.organization.create({ data: { name: "Afaq Demo Madrasa", code: "demo-madrasa" } });
     const branch = await db.branch.create({ data: { orgId: org.id, name: "Demo Campus", isMain: true } });
     for (const [fullName, email, role] of [
-      ["Demo School Admin", "schooladmin@afaq.test", "ADMIN"],
-      ["Demo Family Parent", "parent@afaq.test", "PARENT"],
+      ["Neema Salim", "schooladmin@afaq.test", "ADMIN"],
+      ["Mariam Hassan", "parent@afaq.test", "PARENT"],
     ] as const) {
       const accountPassword = previousCredentials.find(row => row.email === email)?.password ?? `Afaq!${randomBytes(15).toString("base64url")}`;
       const user = await db.user.create({ data: {
@@ -163,7 +163,7 @@ async function runDemo(directory: string) {
       } });
       if (role === "PARENT") {
         const guardian = await db.guardian.create({ data: { orgId: org.id, userId: user.id, fullName, email, phone: "255700000100" } });
-        for (const [index, name] of ["Ahmad Demo", "Ayesha Demo"].entries()) {
+        for (const [index, name] of ["Amina Hassan", "Yusuf Hassan"].entries()) {
           const student = await db.student.create({ data: {
             orgId: org.id, branchId: branch.id, fullName: name,
             admissionNo: `DEMO-CHILD-${index + 1}`, primaryGuardianId: guardian.id,

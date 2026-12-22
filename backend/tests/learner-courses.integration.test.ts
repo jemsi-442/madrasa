@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/shared/db/prisma";
-import { env } from "../src/config/env";
 import { api } from "./helpers/api-client";
+
+const sessions = schoolFixtureSessions();
 
 describe("learner course browsing and completion", () => {
   let orgId: bigint, otherOrg: bigint, learner: bigint, peer: bigint, student: bigint, peerStudent: bigint;
   let free: bigint, paid: bigint, hidden: bigint, foreign: bigint, draft: bigint, school: bigint;
   let first: bigint, next: bigint, preview: bigint, paidLesson: bigint, draftLesson: bigint, asset: bigint, pendingAsset: bigint;
   let teacher: bigint;
-  const token = (user = learner, role = "LEARNER") => jwt.sign({ sub: String(user), orgId: String(orgId), role, type: "access" }, env.JWT_SECRET, { expiresIn: "10m" });
+  const token = (user = learner, role = "LEARNER") => sessions.token({ sub: String(user), orgId: String(orgId), role, type: "access" });
   const get = (path: string, user = learner) => api.get(`/api/learner${path}`).set("Authorization", `Bearer ${token(user)}`);
   const post = (path: string, body: object, user = learner) => api.post(`/api/learner${path}`).set("Authorization", `Bearer ${token(user)}`).send(body);
   beforeAll(async () => {
@@ -60,14 +61,62 @@ describe("learner course browsing and completion", () => {
       title: "Revision notes", storageKey: "https://example.test/private-notes.pdf", downloadAllowed: false } })).id;
     pendingAsset = (await prisma.mediaAsset.create({ data: { orgId, courseId: free, lessonId: first, assetType: "PDF", visibility: "FREE",
       title: "Coming soon", storageKey: "not-connected" } })).id;
+    await sessions.start(teacher, learner, peer);
   });
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: [orgId, otherOrg].filter(Boolean) } };
     await prisma.courseLessonProgress.deleteMany({ where }); await prisma.courseAccessGrant.deleteMany({ where });
     await prisma.mediaAsset.deleteMany({ where }); await prisma.courseLesson.deleteMany({ where }); await prisma.courseModule.deleteMany({ where });
     await prisma.course.deleteMany({ where }); await prisma.subject.deleteMany({ where }); await prisma.auditLog.deleteMany({ where });
     await prisma.student.deleteMany({ where }); await prisma.user.deleteMany({ where }); await prisma.branch.deleteMany({ where });
     await prisma.organization.deleteMany({ where: { id: where.orgId } });
+  });
+  it("lets the instructor remove a resource or unused lesson, but preserves recorded activity", async () => {
+    const parent = await prisma.courseLesson.findUniqueOrThrow({ where: { id: first } });
+    const lesson = await prisma.courseLesson.create({ data: { orgId, courseId: free, moduleId: parent.moduleId,
+      title: "Upload practice", slug: "upload-practice", position: 11, publicationStatus: "PUBLISHED" } });
+    const data = { orgId, courseId: free, lessonId: lesson.id, assetType: "PDF" as const, storageKey: "synthetic-test" };
+    const a = await prisma.mediaAsset.create({ data }), b = await prisma.mediaAsset.create({ data });
+    const remove = (path: string) => api.delete(`/api/courses/lessons/${path}`).set("Authorization", `Bearer ${token(teacher, "TEACHER")}`);
+    expect((await api.delete(`/api/courses/lessons/${lesson.id}`).set("Authorization", `Bearer ${token()}`)).status).toBe(403);
+    expect((await remove(`${first}/assets/${a.id}`)).status).toBe(404);
+    expect((await remove(`${lesson.id}/assets/${a.id}`)).status).toBe(200);
+    expect(await prisma.mediaAsset.count({ where: { lessonId: lesson.id } })).toBe(1);
+    const protectedLesson = await remove(String(first));
+    expect(protectedLesson.status).toBe(409);
+    expect(protectedLesson.body.errors.code).toBe("LESSON_HAS_ACTIVITY");
+    expect(await prisma.courseLessonProgress.count({ where: { lessonId: first } })).toBeGreaterThan(0);
+    expect((await remove(String(lesson.id))).status).toBe(200);
+    expect(await prisma.mediaAsset.findUnique({ where: { id: b.id } })).toBeNull();
+    expect((await remove(String(lesson.id))).status).toBe(404);
+  });
+  it("hides a used lesson without deleting its resources or progress", async () => {
+    const parent = await prisma.courseLesson.findUniqueOrThrow({ where: { id: first } });
+    const lesson = await prisma.courseLesson.create({ data: { orgId, courseId: free, moduleId: parent.moduleId,
+      title: "Retired practice", slug: "retired-practice", position: 12, visibility: "FREE", publicationStatus: "PUBLISHED" } });
+    const file = await prisma.mediaAsset.create({ data: { orgId, courseId: free, lessonId: lesson.id, assetType: "PDF", storageKey: "synthetic-guide" } });
+    const progress = await prisma.courseLessonProgress.create({ data: { orgId, courseId: free, lessonId: lesson.id,
+      studentId: student, learnerUserId: learner, progressPercent: 50 } });
+    const path = `/api/courses/lessons/${lesson.id}`;
+    const auth = `Bearer ${token(teacher, "TEACHER")}`;
+    expect((await api.delete(path).set("Authorization", auth)).status).toBe(409);
+    expect((await get(`/lessons/${lesson.id}`)).status).toBe(200);
+    expect((await api.patch(path).set("Authorization", auth).send({publicationStatus: "DRAFT"})).status).toBe(200);
+    expect((await get(`/lessons/${lesson.id}`)).status).toBe(404);
+    expect(await prisma.mediaAsset.count({ where: { id: file.id } })).toBe(1);
+    expect(await prisma.courseLessonProgress.findUnique({ where: { id: progress.id } })).toMatchObject({ progressPercent: 50 });
+  });
+  it("cannot remove content in an unassigned course or another institution", async () => {
+    const otherTeacher = await prisma.user.create({ data: { orgId, role: "TEACHER", fullName: "Practice instructor", passwordHash: "not-a-login" } });
+    await sessions.start(otherTeacher.id);
+    const remove = (path: string, user: bigint) => api.delete(`/api/courses/lessons/${path}`).set("Authorization", `Bearer ${token(user, "TEACHER")}`);
+    expect((await remove(String(draftLesson), otherTeacher.id)).status).toBe(403);
+    expect((await remove(`${first}/assets/${pendingAsset}`, otherTeacher.id)).status).toBe(403);
+    const module = await prisma.courseModule.create({ data: { orgId: otherOrg, courseId: foreign, title: "Private practice", position: 1 } });
+    const lesson = await prisma.courseLesson.create({ data: { orgId: otherOrg, courseId: foreign, moduleId: module.id, title: "Private lesson", slug: "private", position: 1 } });
+    expect((await remove(String(lesson.id), teacher)).status).toBe(404);
+    expect(await prisma.courseLesson.count({ where: { id: { in: [draftLesson, lesson.id] } } })).toBe(2);
   });
   it("lists only published matching courses, with visible lesson counts and own resume target", async () => {
     const response = await get("/courses"); expect(response.status).toBe(200); expect(response.headers["cache-control"]).toBe("no-store");

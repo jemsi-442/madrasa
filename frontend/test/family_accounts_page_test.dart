@@ -104,7 +104,9 @@ void main() {
       await show(tester, width: width, onLoad: paths.add);
       await tester.tap(find.text('Create parent account'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextFormField, 'Guardian'));
+      final guardianField = find.widgetWithText(TextFormField, 'Guardian');
+      await tester.ensureVisible(guardianField);
+      await tester.tap(guardianField);
       await tester.pumpAndSettle();
       final searchField = find
           .descendant(

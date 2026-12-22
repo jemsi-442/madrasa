@@ -9,6 +9,28 @@ const payload = { chapters: [
 const token = () => new Response(JSON.stringify({ access_token: "synthetic-token", expires_in: 3600 }));
 const content = () => new Response(JSON.stringify(payload));
 
+const connectTimeout = () => new TypeError("fetch failed", {
+  cause: Object.assign(new Error("timeout"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+});
+
+it("recovers from a dropped token or chapter connection without parallel token renewals", async () => {
+  const http = vi.fn<typeof fetch>().mockRejectedValueOnce(connectTimeout()).mockResolvedValueOnce(token())
+    .mockRejectedValueOnce(connectTimeout()).mockResolvedValueOnce(content());
+  const client = new QuranContentClient(config, http);
+  const [first, second] = await Promise.all([client.chapters(), client.chapters()]);
+  expect(first).toEqual(second);
+  expect(http.mock.calls.map(call => call[1]?.method ?? "GET")).toEqual(["POST", "POST", "GET", "GET"]);
+});
+
+it("stops after a second connection timeout and allows a later manual retry", async () => {
+  const http = vi.fn<typeof fetch>().mockRejectedValueOnce(connectTimeout()).mockRejectedValueOnce(connectTimeout())
+    .mockResolvedValueOnce(token()).mockResolvedValueOnce(content());
+  const client = new QuranContentClient(config, http);
+  await expect(client.chapters()).rejects.toMatchObject({ statusCode: 503, details: { code: "QURAN_CONNECTION_UNAVAILABLE" } });
+  expect(http).toHaveBeenCalledTimes(2);
+  expect((await client.chapters()).chapters).toHaveLength(1);
+});
+
 it("keeps credentials server-side and caches concurrent chapter requests", async () => {
   const http = vi.fn<typeof fetch>().mockResolvedValueOnce(token()).mockResolvedValueOnce(content());
   const client = new QuranContentClient(config, http);

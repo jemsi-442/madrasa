@@ -6,7 +6,7 @@ import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import { base32Secret, decryptMfaSecret, encryptMfaSecret, matchTotpStep, totpCode } from "../src/modules/platform/platform.mfa";
 import { loginPlatform } from "../src/modules/platform/platform.login";
-import { bootstrapPlatformReviewer } from "../src/modules/platform/platform.bootstrap";
+import { bootstrapPlatformReviewer, enrollPlatformAccount } from "../src/modules/platform/platform.bootstrap";
 import { createPlatformRouter } from "../src/modules/platform/platform.routes";
 import { errorHandler } from "../src/shared/middleware/error-handler";
 
@@ -43,6 +43,21 @@ function fixture() {
 }
 
 describe("platform MFA cryptography", () => {
+  it('first enrollment requires the current password and code and cannot overwrite a factor', async () => {
+    const f = fixture();
+    const enroll = (pwd: string, code: string) => enrollPlatformAccount(f.client, f.account.email, pwd, secret, code, encryptionKey);
+    await expect(enroll(password, f.input.code)).rejects.toMatchObject({ statusCode: 403 });
+    f.db.platformAccount.findUnique.mockResolvedValue({ ...f.account, mfaSecretEncrypted: null });
+    await expect(enroll('incorrect', f.input.code)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(enroll(password, 'invalid')).rejects.toMatchObject({ statusCode: 403 });
+    expect(f.db.platformAccount.updateMany).not.toHaveBeenCalled();
+    const revoke = vi.fn().mockResolvedValue({ count: 0 });
+    Object.assign(f.db.platformSession, { updateMany: revoke });
+    await enroll(password, f.input.code);
+    expect(revoke).toHaveBeenCalledOnce();
+    expect(f.db.platformAccount.updateMany.mock.calls[0]![0].where.mfaSecretEncrypted).toBeNull();
+    expect(f.db.platformAuditEvent.create).toHaveBeenCalledOnce();
+  });
   // SHA-1 vectors from RFC 6238 Appendix B, including times beyond 2038.
   it.each([[59, "94287082"], [1111111109, "07081804"], [1111111111, "14050471"],
     [1234567890, "89005924"], [2000000000, "69279037"], [20000000000, "65353130"]] as const)("matches RFC vector at %s", (seconds, expected) => {

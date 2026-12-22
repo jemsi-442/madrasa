@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'course_section_heading.dart';
 import 'package:flutter/foundation.dart';
 import 'lesson_upload.dart';
+import 'lesson_removal_dialog.dart';
 import 'dashboard_components.dart';
 import 'lesson_media_viewer.dart';
 import 'lesson_text_editor.dart';
@@ -17,9 +18,11 @@ class TeacherLessonResources extends StatefulWidget {
     this.submit,
     this.upload,
     this.update,
+    this.remove,
   });
   final String lessonId, apiBaseUrl;
   final PageLoader load;
+  final PageLoader? remove;
   final bool openFirst;
   final Future<dynamic> Function(String, Map<String, dynamic>)? submit;
   final LessonUploader? upload;
@@ -177,6 +180,32 @@ class _TeacherLessonResourcesState extends State<TeacherLessonResources> {
         ),
       ),
     );
+  }
+
+  Future<void> removeResource(Map<String, dynamic> row) async {
+    final remove = widget.remove;
+    if (remove == null) return;
+    final lesson = widget.lessonId, id = '${row['id']}';
+    final removed = await confirmLessonRemoval(
+      context,
+      action: 'Remove resource',
+      name: recordText(row['title'], resourceKind(row)),
+      explanation:
+          'This removes only this resource from the lesson. The lesson, its other resources and learner progress are kept.',
+      remove: () => remove('/api/courses/lessons/$lesson/assets/$id'),
+    );
+    if (removed != LessonRemovalResult.removed ||
+        !mounted ||
+        widget.lessonId != lesson)
+      return;
+    setState(() {
+      if (selected == id) selected = null;
+      currentRows = currentRows.where((r) => '${r['id']}' != id).toList();
+      future = SynchronousFuture<dynamic>(currentRows);
+    });
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Resource removed')));
   }
 
   void resourceAdded(dynamic result) {
@@ -587,6 +616,17 @@ class _TeacherLessonResourcesState extends State<TeacherLessonResources> {
                       color: color.withValues(alpha: .16),
                     ),
                   ),
+                  if (widget.remove != null)
+                    TextButton.icon(
+                      onPressed: savingAccess.contains('${row['id']}')
+                          ? null
+                          : () => removeResource(row),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Theme.of(context).colorScheme.error,
+                      ),
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Remove resource'),
+                    ),
                   if (widget.update != null) ...[
                     OutlinedButton.icon(
                       onPressed: savingAccess.contains('${row['id']}')

@@ -5,6 +5,7 @@ import 'dashboard_components.dart';
 import 'foundation_ui.dart';
 import 'teacher_ui.dart';
 import 'student_course_progress.dart';
+import 'section_heading_band.dart';
 
 class TeacherStudentsPage extends StatefulWidget {
   const TeacherStudentsPage({
@@ -94,6 +95,7 @@ class _TeacherStudentsPageState extends State<TeacherStudentsPage> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const WorkspacePageTitle('My Students'),
           MetricRow(
             children: [
               TeacherMetric(
@@ -131,7 +133,7 @@ class _TeacherStudentsPageState extends State<TeacherStudentsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const PanelHeading(
+                const SectionHeadingBand(
                   'My student list',
                   subtitle:
                       'Student enrolment is managed by the school office.',
@@ -226,65 +228,77 @@ class _TeacherStudentsPageState extends State<TeacherStudentsPage> {
                 if (students.isEmpty)
                   const EmptyRecords('No students match these filters.')
                 else
-                  RecordTable(
-                    minWidth: 940,
-                    columns: const [
-                      'Student',
-                      'Class',
-                      "Last Qur'an record",
-                      'Learning support',
-                      'Status',
-                      '',
-                    ],
-                    rows: [
-                      for (final s in students)
-                        DataRow(
-                          cells: [
-                            DataCell(
-                              SizedBox(width: 210, child: StudentIdentity(s)),
-                            ),
-                            DataCell(
-                              Text(
-                                recordText(
-                                  recordMap(s['currentClass'])['name'],
-                                ),
+                  LayoutBuilder(
+                    builder: (context, bounds) {
+                      if (bounds.maxWidth <
+                          940 *
+                              MediaQuery.textScalerOf(context).scale(16) /
+                              16) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final student in students)
+                              _StudentDirectoryCard(
+                                student: student,
+                                onOpen: () => profile(student),
                               ),
-                            ),
-                            DataCell(
-                              Text(
-                                recordList(s['quranSessions']).isEmpty
-                                    ? 'Not recorded'
-                                    : passageLabel(
-                                        recordList(s['quranSessions']).first,
-                                      ),
-                              ),
-                            ),
-                            DataCell(
-                              SizedBox(
-                                width: 180,
-                                child: Text(
-                                  recordList(s['supportNotes']).isEmpty
-                                      ? 'No open follow-up'
-                                      : '${recordList(s['supportNotes']).first['note']}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            const DataCell(TeacherTag('Active')),
-                            DataCell(
-                              OutlinedButton.icon(
-                                onPressed: () => profile(s),
-                                icon: const Icon(
-                                  Icons.chevron_right,
-                                  size: AfaqDesign.iconSmall,
-                                ),
-                                label: const Text('View profile'),
-                              ),
-                            ),
                           ],
-                        ),
-                    ],
+                        );
+                      }
+                      return RecordTable(
+                        minWidth: 940,
+                        columns: const [
+                          'Student',
+                          'Class',
+                          "Last Qur'an record",
+                          'Learning support',
+                          'Status',
+                          '',
+                        ],
+                        rows: [
+                          for (final s in students)
+                            DataRow(
+                              cells: [
+                                DataCell(
+                                  SizedBox(
+                                    width: 210,
+                                    child: StudentIdentity(s),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    recordText(
+                                      recordMap(s['currentClass'])['name'],
+                                    ),
+                                  ),
+                                ),
+                                DataCell(Text(_lastPassage(s))),
+                                DataCell(
+                                  SizedBox(
+                                    width: 180,
+                                    child: Text(
+                                      _followUp(s),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                                const DataCell(TeacherTag('Active')),
+                                DataCell(
+                                  OutlinedButton.icon(
+                                    onPressed: () => profile(s),
+                                    icon: const Icon(
+                                      Icons.chevron_right,
+                                      size: AfaqDesign.iconSmall,
+                                    ),
+                                    label: const Text('View profile'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 DirectoryPager(
                   meta: recordMap(data['meta']),
@@ -299,6 +313,67 @@ class _TeacherStudentsPageState extends State<TeacherStudentsPage> {
         ],
       );
     },
+  );
+}
+
+String _lastPassage(Map<String, dynamic> student) {
+  final sessions = recordList(student['quranSessions']);
+  return sessions.isEmpty ? 'Not recorded' : passageLabel(sessions.first);
+}
+
+String _followUp(Map<String, dynamic> student) {
+  final notes = recordList(student['supportNotes']);
+  return notes.isEmpty
+      ? 'No open follow-up'
+      : recordText(notes.first['note'], 'Open follow-up');
+}
+
+class _StudentDirectoryCard extends StatelessWidget {
+  const _StudentDirectoryCard({required this.student, required this.onOpen});
+  final Map<String, dynamic> student;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: const Color(0xfff8fafd),
+      border: Border.all(color: line),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        StudentIdentity(student),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            TeacherTag(
+              recordText(recordMap(student['currentClass'])['name']),
+              color: blue,
+            ),
+            const TeacherTag('Active'),
+          ],
+        ),
+        const Divider(height: 24),
+        Text("Last Qur'an record: ${_lastPassage(student)}"),
+        const SizedBox(height: 6),
+        Text(
+          'Learning support: ${_followUp(student)}',
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: onOpen,
+          icon: const Icon(Icons.person_outline),
+          label: const Text('View profile'),
+        ),
+      ],
+    ),
   );
 }
 
@@ -624,9 +699,13 @@ class _TeacherStudentProfileState extends State<TeacherStudentProfile> {
                         },
                       ),
                       const SizedBox(height: 24),
-                      if (section == 2) StudentCourseProgress(data: progress),
+                      if (section == 2)
+                        StudentCourseProgress(
+                          data: progress,
+                          borderedHeading: true,
+                        ),
                       if (section == 0) ...[
-                        const PanelHeading(
+                        const SectionHeadingBand(
                           'Learning support',
                           subtitle:
                               'Latest 50 notes. Completed follow-ups remain in the history.',
@@ -708,7 +787,7 @@ class _TeacherStudentProfileState extends State<TeacherStudentProfile> {
                           ),
                       ],
                       if (section == 1) ...[
-                        const PanelHeading(
+                        const SectionHeadingBand(
                           "Recent Qur'an sessions",
                           subtitle: 'Latest 20 sessions across all surahs.',
                         ),

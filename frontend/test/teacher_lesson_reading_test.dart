@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mif_app/src/section_heading_band.dart';
 import 'package:mif_app/src/teacher_lesson_reading.dart';
 
 void main() {
@@ -30,7 +31,10 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Lesson notes'), findsOneWidget);
+      expect(
+        find.widgetWithText(SectionHeadingBand, 'Lesson notes'),
+        findsOneWidget,
+      );
       expect(find.byType(SelectableText), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

@@ -6,6 +6,7 @@ import 'dashboard_components.dart';
 import 'foundation_ui.dart';
 import 'teacher_ui.dart';
 import 'report_preview.dart';
+import 'section_heading_band.dart';
 
 const attendanceKinds = [
   ('PRESENT', 'Present', forest, Icons.check_circle_outline),
@@ -13,6 +14,14 @@ const attendanceKinds = [
   ('LATE', 'Late', gold, Icons.schedule),
   ('EXCUSED', 'Excused', blue, Icons.description_outlined),
 ];
+
+String? _registerStatus(Map<String, dynamic> student) =>
+    student['recordedElsewhere'] == true
+    ? 'ELSEWHERE'
+    : recordMap(student['attendance'])['status'] as String?;
+
+String _registerNumber(Map<String, dynamic> student) =>
+    '${student['admissionNo']}${student['current'] == true ? '' : ' | Previous class member'}';
 
 String attendanceSavedAt(dynamic value) {
   final date = DateTime.tryParse(
@@ -133,10 +142,16 @@ class _AttendanceRegisterPageState extends State<AttendanceRegisterPage> {
     );
   }
 
+  Widget registerHeading(String title, {required String subtitle}) =>
+      widget.teacherMode
+      ? SectionHeadingBand(title, subtitle: subtitle)
+      : PanelHeading(title, subtitle: subtitle);
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (widget.teacherMode) const WorkspacePageTitle('Attendance'),
       SurfacePanel(
         child: PageResult(
           future: classesFuture,
@@ -145,7 +160,7 @@ class _AttendanceRegisterPageState extends State<AttendanceRegisterPage> {
           }),
           builder: (data) {
             final classes = recordList(data);
-            return Wrap(
+            final controls = Wrap(
               spacing: 16,
               runSpacing: 14,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -210,6 +225,11 @@ class _AttendanceRegisterPageState extends State<AttendanceRegisterPage> {
                   ),
               ],
             );
+            if (!widget.teacherMode) return controls;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [const SectionHeadingBand('Class and date'), controls],
+            );
           },
         ),
       ),
@@ -228,9 +248,7 @@ class _AttendanceRegisterPageState extends State<AttendanceRegisterPage> {
     final group = recordMap(data['class']);
     final all = recordList(data['items']);
     final items = all.where((s) {
-      final rowStatus = s['recordedElsewhere'] == true
-          ? 'ELSEWHERE'
-          : recordMap(s['attendance'])['status'] ?? 'UNMARKED';
+      final rowStatus = _registerStatus(s) ?? 'UNMARKED';
       return (status.isEmpty || rowStatus == status) &&
           '${s['fullName']} ${s['admissionNo']}'.toLowerCase().contains(
             search.toLowerCase(),
@@ -320,7 +338,7 @@ class _AttendanceRegisterPageState extends State<AttendanceRegisterPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PanelHeading(
+                registerHeading(
                   'Student attendance',
                   subtitle:
                       '${all.length} students | ${recordNumber(summary['unmarked'])} not yet marked',
@@ -377,82 +395,95 @@ class _AttendanceRegisterPageState extends State<AttendanceRegisterPage> {
                         : 'No students match your search.',
                   )
                 else
-                  RecordTable(
-                    minWidth: 780,
-                    columns: const [
-                      'Student',
-                      'Status',
-                      'Check-in',
-                      'Notes',
-                      'Recorded by',
-                    ],
-                    rows: [
-                      for (final s in visible)
-                        DataRow(
-                          cells: [
-                            DataCell(
-                              Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    recordText(s['fullName']),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${s['admissionNo']}${s['current'] == true ? '' : ' | Previous class member'}',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            DataCell(
-                              AttendanceStatus(
-                                status: s['recordedElsewhere'] == true
-                                    ? 'ELSEWHERE'
-                                    : recordMap(s['attendance'])['status']
-                                          as String?,
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                recordText(
-                                  recordMap(s['attendance'])['checkInTime'],
-                                  '-',
-                                ),
-                              ),
-                            ),
-                            DataCell(
-                              SizedBox(
-                                width: 180,
-                                child: Text(
-                                  recordText(
-                                    recordMap(s['attendance'])['reason'],
-                                    '-',
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                recordText(
-                                  recordMap(
-                                    recordMap(s['attendance'])['markedBy'],
-                                  )['fullName'],
-                                  '-',
-                                ),
-                              ),
-                            ),
+                  LayoutBuilder(
+                    builder: (context, bounds) {
+                      if (widget.teacherMode &&
+                          bounds.maxWidth <
+                              780 *
+                                  MediaQuery.textScalerOf(context).scale(16) /
+                                  16) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final student in visible)
+                              _AttendanceEntryCard(student: student),
                           ],
-                        ),
-                    ],
+                        );
+                      }
+                      return RecordTable(
+                        minWidth: 780,
+                        columns: const [
+                          'Student',
+                          'Status',
+                          'Check-in',
+                          'Notes',
+                          'Recorded by',
+                        ],
+                        rows: [
+                          for (final s in visible)
+                            DataRow(
+                              cells: [
+                                DataCell(
+                                  Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        recordText(s['fullName']),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      Text(
+                                        _registerNumber(s),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                DataCell(
+                                  AttendanceStatus(status: _registerStatus(s)),
+                                ),
+                                DataCell(
+                                  Text(
+                                    recordText(
+                                      recordMap(s['attendance'])['checkInTime'],
+                                      '-',
+                                    ),
+                                  ),
+                                ),
+                                DataCell(
+                                  SizedBox(
+                                    width: 180,
+                                    child: Text(
+                                      recordText(
+                                        recordMap(s['attendance'])['reason'],
+                                        '-',
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    recordText(
+                                      recordMap(
+                                        recordMap(s['attendance'])['markedBy'],
+                                      )['fullName'],
+                                      '-',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 DirectoryPager(
                   meta: {
@@ -472,7 +503,7 @@ class _AttendanceRegisterPageState extends State<AttendanceRegisterPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const PanelHeading(
+                    registerHeading(
                       'Attendance trend',
                       subtitle: 'Present among saved records | Last 7 days',
                     ),
@@ -488,7 +519,7 @@ class _AttendanceRegisterPageState extends State<AttendanceRegisterPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    PanelHeading(
+                    registerHeading(
                       'Attendance summary',
                       subtitle: widget.teacherMode
                           ? 'Late counts as present. Based on saved records.'
@@ -520,6 +551,43 @@ class _AttendanceRegisterPageState extends State<AttendanceRegisterPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AttendanceEntryCard extends StatelessWidget {
+  const _AttendanceEntryCard({required this.student});
+  final Map<String, dynamic> student;
+
+  @override
+  Widget build(BuildContext context) {
+    final record = recordMap(student['attendance']);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xfff8fafd),
+        border: Border.all(color: line),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          StudentIdentity(student, subtitle: _registerNumber(student)),
+          const SizedBox(height: 10),
+          AttendanceStatus(status: _registerStatus(student)),
+          for (final (label, value) in [
+            ('Check-in', record['checkInTime']),
+            ('Notes', record['reason']),
+            ('Recorded by', recordMap(record['markedBy'])['fullName']),
+          ])
+            if (recordText(value, '').trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('$label: $value'),
+              ),
+        ],
+      ),
     );
   }
 }

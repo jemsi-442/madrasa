@@ -11,7 +11,7 @@ function fixture(role = 'SUPER_ADMIN') {
   { issuer: 'afaq-platform', audience: 'afaq-platform-console' });
   const account = { id: 'company', fullName: 'Company User', role, status: 'ACTIVE' };
   const session = { id: 'fa95b712-f719-4321-9c84-6fe32b29a885', accountId: 'company', role,
-    revokedAt: null as Date | null, createdAt: new Date((now - 60) * 1000), expiresAt: new Date((now + 840) * 1000) };
+    revokedAt: null as Date | null, createdAt: new Date((now - 60) * 1000), mfaVerifiedAt: new Date((now - 60) * 1000), expiresAt: new Date((now + 840) * 1000) };
   const db = { platformAccount: { findUnique: vi.fn().mockResolvedValue(account),
     findUniqueOrThrow: vi.fn().mockResolvedValue({ id: account.id, fullName: account.fullName, role }) },
     platformSession: { findUnique: vi.fn().mockResolvedValue(session) } };

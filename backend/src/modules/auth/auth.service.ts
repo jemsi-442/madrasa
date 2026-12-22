@@ -40,13 +40,14 @@ const toUserResponse = (user: SessionUser) => ({
   branchId: user.branchId?.toString() ?? null,
 });
 
-const buildAccessToken = (user: SessionUser) =>
+const buildAccessToken = (user: SessionUser, sessionHash: string) =>
   jwt.sign(
     {
       orgId: user.orgId.toString(),
       role: user.role,
       branchId: user.branchId?.toString() ?? null,
       type: "access",
+      sid: sessionHash,
       ver: user.authVersion ?? 0,
     },
     env.JWT_SECRET,
@@ -71,9 +72,9 @@ const buildRefreshToken = (userId: bigint, version = 0) =>
   );
 
 export const buildSessionResponse = async (user: SessionUser) => {
-  const accessToken = buildAccessToken(user);
   const refreshToken = buildRefreshToken(user.id, user.authVersion ?? 0);
   const refreshTokenHash = hashRefreshToken(refreshToken);
+  const accessToken = buildAccessToken(user, refreshTokenHash);
 
   return {
     accessToken,
@@ -231,13 +232,14 @@ const rotateRefreshToken = async (
       },
     });
 
-    await tx.refreshToken.update({
-      where: { id: storedTokenId },
+    const rotated = await tx.refreshToken.updateMany({
+      where: { id: storedTokenId, revokedAt: null },
       data: {
         revokedAt: now,
         replacedById: newToken.id,
       },
     });
+    if (rotated.count !== 1) throw new HttpError(401, "Session is no longer active");
 
     await tx.user.update({
       where: { id: user.id },
@@ -320,7 +322,9 @@ export const refreshSession = async (input: RefreshTokenInput, ip?: string) => {
   const storedToken = await findStoredRefreshToken(input.refreshToken);
 
   if (storedToken.revokedAt) {
-    await revokeAllUserRefreshTokens(storedToken.userId);
+    // A signed-out device cannot renew, but a late renewal from that device
+    // should not sign out the others. Reuse after rotation remains a replay.
+    if (storedToken.replacedById) await revokeAllUserRefreshTokens(storedToken.userId);
     throw new HttpError(401, "Refresh token has already been revoked");
   }
 
@@ -341,16 +345,19 @@ export const refreshSession = async (input: RefreshTokenInput, ip?: string) => {
 export const logout = async (input: RefreshTokenInput) => {
   const storedToken = await findStoredRefreshToken(input.refreshToken);
 
-  if (storedToken.revokedAt) {
-    return;
-  }
-
-  await prisma.refreshToken.update({
-    where: { id: storedToken.id },
-    data: {
-      revokedAt: new Date(),
-    },
-  });
+  // A concurrent refresh may have replaced this token before logout commits.
+  await prisma.$transaction(async tx => {
+    let id = storedToken.id;
+    for (;;) {
+      const revoked = await tx.refreshToken.updateMany({
+        where: { id, userId: storedToken.userId, revokedAt: null }, data: { revokedAt: new Date() },
+      });
+      if (revoked.count) return;
+      const row = await tx.refreshToken.findFirst({ where: { id, userId: storedToken.userId }, select: { replacedById: true } });
+      if (!row?.replacedById || row.replacedById <= id) return;
+      id = row.replacedById;
+    }
+  }, { isolationLevel: "ReadCommitted" });
 };
 
 export const logoutAll = async (userId: string) => {

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { reorderCourseOutline } from './course-order';
+import { removeLessonContent } from "./remove-lesson-content";
 import { createLessonText } from "./lesson-text";
 import { uploadLessonResource } from "./lesson-upload";
 import { HttpError } from "../../shared/errors/http-error";
@@ -83,6 +84,12 @@ coursesRouter.patch("/modules/:moduleId", requireRole("ADMIN", "TEACHER"), async
 coursesRouter.get("/modules/:moduleId/lessons", requireRole("ADMIN", "TEACHER"), asyncHandler(listCourseLessonsHandler));
 coursesRouter.post("/modules/:moduleId/lessons", requireRole("ADMIN", "TEACHER"), asyncHandler(createCourseLessonHandler));
 coursesRouter.patch("/lessons/:lessonId", requireRole("ADMIN", "TEACHER"), asyncHandler(updateCourseLessonHandler));
+coursesRouter.delete("/lessons/:lessonId", requireRole("ADMIN", "TEACHER"), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await removeLessonContent(req.authUser!, String(req.params.lessonId)) });
+}));
+coursesRouter.delete("/lessons/:lessonId/assets/:assetId", requireRole("ADMIN", "TEACHER"), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await removeLessonContent(req.authUser!, String(req.params.lessonId), String(req.params.assetId)) });
+}));
 coursesRouter.get("/lessons/:lessonId/assets", requireRole("ADMIN", "TEACHER"), asyncHandler(listLessonAssetsHandler));
 coursesRouter.post("/lessons/:lessonId/assets", requireRole("ADMIN", "TEACHER"), asyncHandler(createLessonAssetHandler));
 coursesRouter.patch("/assets/:assetId", requireRole("ADMIN", "TEACHER"), asyncHandler(updateLessonAssetHandler));

@@ -231,8 +231,11 @@ export async function readPublishedReports(orgId: bigint, student: { id: bigint;
     report: { orgId, studentId: student.id, status: "PUBLISHED" } };
   const releases = await prisma.reportRelease.findMany({ where, orderBy: { id: "desc" }, take: 20, skip: (page - 1) * 20,
     select: { id: true, createdAt: true, snapshot: true } });
+  const latest = page === 1 ? releases[0] : await prisma.reportRelease.findFirst({
+    where, orderBy: { id: "desc" }, select: { createdAt: true } });
   return { student, items: releases.map(r => ({ ...r, publishedOn: schoolDate(r.createdAt) })),
-    meta: { page, pageSize: 20, totalItems: await prisma.reportRelease.count({ where }) } };
+    meta: { page, pageSize: 20, latestPublishedOn: latest ? schoolDate(latest.createdAt) : null,
+      totalItems: await prisma.reportRelease.count({ where }) } };
 }
 export async function parentRelease(actor: Actor, studentId: string, id: string) {
   await child(actor, studentId);

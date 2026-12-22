@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../../shared/db/prisma";
 import { HttpError } from "../../shared/errors/http-error";
 import type { AuthenticatedUser } from "../../shared/middleware/authenticate";
-import { conversationInput, inboxQuery, messageInput } from "./messages.schemas";
+import { conversationInput, conversationListQuery, inboxQuery, messageInput } from "./messages.schemas";
 
 type DB = Prisma.TransactionClient;
 type Pair = {
@@ -56,6 +56,25 @@ const samePair = (pair: Pair, thread: { studentId: bigint; parentId: bigint; tea
   pair.student.id === thread.studentId && pair.parent.id === thread.parentId && pair.teacher.id === thread.teacherId;
 const summary = (pair: Pair, actor: AuthenticatedUser) => ({ student: pair.student, contact: counterpart(pair, actor) });
 
+export async function parentUnreadThreads(actor: AuthenticatedUser) {
+  if (actor.role !== "PARENT") throw new HttpError(403, "Parent account required");
+  const available = await pairs(prisma, actor);
+  const unread = new Map<bigint, bigint>();
+  if (!available.length) return unread;
+  const orgId = BigInt(actor.orgId);
+  const threads = await prisma.familyConversation.findMany({
+    where: { orgId, OR: available.map(pairWhere) },
+    select: { id: true, studentId: true, parentReadThrough: true,
+      messages: { where: { orgId, senderId: { not: BigInt(actor.userId) } },
+        orderBy: { id: "desc" }, take: 1, select: { id: true } } },
+  });
+  for (const thread of threads) {
+    const latest = thread.messages[0];
+    if (latest && latest.id > thread.parentReadThrough) unread.set(thread.studentId, thread.id);
+  }
+  return unread;
+}
+
 export async function messageContacts(actor: AuthenticatedUser, query: z.infer<typeof inboxQuery>) {
   const search = query.search.toLocaleLowerCase();
   const available = (await pairs(prisma, actor)).filter(pair =>
@@ -63,25 +82,48 @@ export async function messageContacts(actor: AuthenticatedUser, query: z.infer<t
   return { items: available.slice((query.page - 1) * pageSize, query.page * pageSize).map(pair => summary(pair, actor)), meta: meta(query.page, available.length) };
 }
 
-export async function messageInbox(actor: AuthenticatedUser, query: z.infer<typeof inboxQuery>) {
+export async function messageInbox(actor: AuthenticatedUser, query: z.infer<typeof conversationListQuery>) {
+  if (query.lastSender && actor.role !== "TEACHER") throw new HttpError(403, "Teacher account required for this filter");
   const search = query.search.toLocaleLowerCase();
   const available = (await pairs(prisma, actor)).filter(pair =>
     `${pair.student.fullName} ${counterpart(pair, actor).fullName}`.toLocaleLowerCase().includes(search));
   if (!available.length) return { items: [], meta: meta(query.page, 0) };
-  const orgId = BigInt(actor.orgId), where = { orgId, OR: available.map(pairWhere) };
+  const orgId = BigInt(actor.orgId), where: Prisma.FamilyConversationWhereInput = { orgId, OR: available.map(pairWhere) };
+  if (query.lastSender === "family") {
+    // Use message order, not the read receipt or the conversation update time.
+    const filter = Prisma.sql`FROM family_conversations c
+      WHERE c.org_id = ${orgId} AND c.teacher_id = ${BigInt(actor.userId)}
+        AND (c.student_id, c.parent_id) IN (${Prisma.join(available.map(p => Prisma.sql`(${p.student.id}, ${p.parent.id})`))})
+        AND c.parent_id = (SELECT m.sender_id FROM family_messages m
+          WHERE m.org_id = c.org_id AND m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1)`;
+    return prisma.$transaction(async tx => {
+      const counts = await tx.$queryRaw<{ total: bigint }[]>`SELECT COUNT(*) AS total ${filter}`;
+      const total = Number(counts[0]?.total ?? 0), offset = (query.page - 1) * pageSize;
+      if (offset >= total) return { items: [], meta: meta(query.page, total) };
+      const pageIds = await tx.$queryRaw<{ id: bigint }[]>`SELECT c.id ${filter}
+        ORDER BY c.updated_at DESC, c.id DESC LIMIT ${pageSize} OFFSET ${offset}`;
+      return inboxRows(actor, available, orgId, { ...where, id: { in: pageIds.map(row => row.id) } },
+        query.page, total, 0, tx);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
   const total = await prisma.familyConversation.count({ where });
-  const threads = await prisma.familyConversation.findMany({ where,
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }], skip: (query.page - 1) * pageSize, take: pageSize,
+  return inboxRows(actor, available, orgId, where, query.page, total, (query.page - 1) * pageSize);
+}
+
+async function inboxRows(actor: AuthenticatedUser, available: Pair[], orgId: bigint,
+  where: Prisma.FamilyConversationWhereInput, page: number, total: number, skip: number, db: DB = prisma) {
+  const threads = await db.familyConversation.findMany({ where,
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }], skip, take: pageSize,
     include: { messages: { orderBy: { id: "desc" }, take: 1, select: messageFields } } });
   const items = [];
   for (const thread of threads) {
     const pair = available.find(pair => samePair(pair, thread))!;
     const readThrough = actor.role === "PARENT" ? thread.parentReadThrough : thread.teacherReadThrough;
-    const unread = await prisma.familyMessage.count({ where: { orgId, conversationId: thread.id,
+    const unread = await db.familyMessage.count({ where: { orgId, conversationId: thread.id,
       id: { gt: readThrough }, senderId: { not: BigInt(actor.userId) } } });
     items.push({ id: thread.id, ...summary(pair, actor), updatedAt: thread.updatedAt, unread, latestMessage: thread.messages[0] ?? null });
   }
-  return { items, meta: meta(query.page, total) };
+  return { items, meta: meta(page, total) };
 }
 
 async function authorisedThread(db: DB, actor: AuthenticatedUser, id: string) {
@@ -93,12 +135,19 @@ async function authorisedThread(db: DB, actor: AuthenticatedUser, id: string) {
   return { thread, pair };
 }
 
-export async function conversationHistory(actor: AuthenticatedUser, id: string, before?: string) {
+export async function conversationHistory(actor: AuthenticatedUser, id: string, before?: string, confirmSend?: string) {
   const { thread, pair } = await authorisedThread(prisma, actor, id);
-  const rows = await prisma.familyMessage.findMany({ where: { orgId: BigInt(actor.orgId), conversationId: thread.id,
-    ...(before ? { id: { lt: BigInt(before) } } : {}) }, orderBy: { id: "desc" }, take: 31, select: messageFields });
+  const where = { orgId: BigInt(actor.orgId), conversationId: thread.id };
+  const [rows, totalMessages, sendReceipt] = await Promise.all([
+    prisma.familyMessage.findMany({ where: { ...where, ...(before ? { id: { lt: BigInt(before) } } : {}) },
+      orderBy: { id: "desc" }, take: 31, select: messageFields }),
+    prisma.familyMessage.count({ where }),
+    confirmSend ? prisma.familyMessage.findFirst({ where: { ...where, senderId: BigInt(actor.userId), clientId: confirmSend },
+      select: { clientId: true, body: true } }) : null,
+  ]);
   const hasOlder = rows.length > 30, messages = rows.slice(0, 30).reverse();
-  return { id: thread.id, ...summary(pair, actor), messages, hasOlder, nextBefore: messages[0]?.id ?? null,
+  return { id: thread.id, ...summary(pair, actor), messages, totalMessages, hasOlder, nextBefore: messages[0]?.id ?? null,
+    ...(confirmSend ? { sendReceipt } : {}),
     readThrough: actor.role === "PARENT" ? thread.parentReadThrough : thread.teacherReadThrough,
     otherReadThrough: actor.role === "PARENT" ? thread.teacherReadThrough : thread.parentReadThrough };
 }

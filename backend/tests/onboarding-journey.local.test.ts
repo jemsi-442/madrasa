@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
+import { encryptMfaSecret, totpCode } from '../src/modules/platform/platform.mfa';
 
 // Production services use the real transaction connection, not mocked model
 // results. Nested service transactions join this rollback-only test boundary.
@@ -25,7 +26,7 @@ it.skipIf(!enabled)('checks school onboarding, admin login and tenant isolation 
   const { createInvitationDelivery } = await import('../src/modules/platform/platform.invitation-delivery');
   const { verifyPlatformAccess } = await import('../src/modules/platform/platform.authentication');
   const { unifiedLogin } = await import('../src/modules/auth/unified-login');
-  const { loginHandler, meHandler } = await import('../src/modules/auth/auth.controller');
+  const { loginHandler, meHandler, logoutHandler, refreshHandler } = await import('../src/modules/auth/auth.controller');
   const { authenticate } = await import('../src/shared/middleware/authenticate');
   const { requireTenantContext } = await import('../src/shared/middleware/tenant-context');
   const { getStudentById } = await import('../src/modules/students/students.service');
@@ -64,13 +65,16 @@ it.skipIf(!enabled)('checks school onboarding, admin login and tenant isolation 
           SMTP_USER: 'synthetic', SMTP_PASSWORD: 'synthetic',
           SCHOOL_INVITATION_URL: 'https://example.test/#/school-invitation',
         }, noExternalLimiter);
+        const encryptionKey = randomBytes(32).toString('hex');
         app.use('/api/platform', createPlatformRouter(client, signing, [], {
-          encryptionKey: randomBytes(32).toString('hex'), passwordOnly: true, consumeLimit: noExternalLimiter,
+          encryptionKey, consumeLimit: noExternalLimiter,
         }, undefined, delivery));
         // Acceptance is explicitly enabled only in this in-process test app.
         app.use('/api/school-invitations', createSchoolInvitationRouter(client, { enabled: true, consumeLimit: noExternalLimiter }));
-        app.post('/api/auth/login', unifiedLogin(client, signing, noExternalLimiter), asyncHandler(loginHandler));
+        app.post('/api/auth/login', unifiedLogin(client, signing, encryptionKey, noExternalLimiter), asyncHandler(loginHandler));
         app.get('/api/auth/me', authenticate, requireTenantContext, asyncHandler(meHandler));
+        app.post('/api/auth/logout', asyncHandler(logoutHandler));
+        app.post('/api/auth/refresh', asyncHandler(refreshHandler));
         app.use('/api/organizations', organizationsRouter);
         app.use('/api/students', studentsRouter);
         app.get('/api/students/:id', authenticate, requireTenantContext, asyncHandler(async (req, res) => {
@@ -80,10 +84,12 @@ it.skipIf(!enabled)('checks school onboarding, admin login and tenant isolation 
         app.use(errorHandler);
         const passwordHash = await bcrypt.hash(password, 4);
         const office = async (name: string, role: 'SUPER_ADMIN' | 'IT_SECURITY') => {
+          const mfa = randomBytes(20), id = randomBytes(15).toString('hex');
           const account = await tx.platformAccount.create({ data: {
+            id, mfaSecretEncrypted: encryptMfaSecret(mfa, id, encryptionKey),
             email: `${name}-${suffix}@example.test`, fullName: 'Synthetic Journey Operator', role, status: 'ACTIVE', passwordHash,
           } });
-          const response = await request(app).post('/api/auth/login').send({ login: account.email, password });
+          const response = await request(app).post('/api/auth/login').send({ login: account.email, password, code: totpCode(mfa, BigInt(Math.floor(Date.now()/30000))) });
           expect(response.status).toBe(200);
           const token = response.body.data.accessToken as string;
           return { authorization: `Bearer ${token}`, actor: await verifyPlatformAccess(client, token, signing) };
@@ -205,6 +211,16 @@ it.skipIf(!enabled)('checks school onboarding, admin login and tenant isolation 
         const me = await request(app).get('/api/auth/me').set('Authorization', authorization);
         expect(me.status).toBe(200);
         expect(me.body.data.orgId).toBe(orgId.toString());
+        const device = (await schoolLogin()).body.data;
+        const rotated = await request(app).post('/api/auth/refresh').send({ refreshToken: device.refreshToken });
+        expect(rotated.status).toBe(200);
+        // Even if a refresh won the race, logout using its predecessor closes only that device.
+        expect((await request(app).post('/api/auth/logout').send({ refreshToken: device.refreshToken })).status).toBe(200);
+        for (const token of [device.accessToken, rotated.body.data.accessToken]) {
+          expect((await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`)).status).toBe(401);
+        }
+        expect((await request(app).post('/api/auth/refresh').send({ refreshToken: rotated.body.data.refreshToken })).status).toBe(401);
+        expect((await request(app).get('/api/auth/me').set('Authorization', authorization)).status).toBe(200);
         const suggestionPath = '/api/organizations/location-suggestions?field=country&q=Tan';
         expect((await request(app).get(suggestionPath)).status).toBe(401);
         const suggestions = await request(app).get(suggestionPath).set('Authorization', authorization);

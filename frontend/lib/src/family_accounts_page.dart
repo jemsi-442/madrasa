@@ -7,6 +7,7 @@ import 'admin_forms.dart';
 import 'dashboard_components.dart';
 import 'foundation_ui.dart';
 import 'family_applications_panel.dart';
+import 'office_requests_panel.dart';
 
 class FamilyAccountsPage extends StatefulWidget {
   const FamilyAccountsPage({
@@ -47,7 +48,7 @@ class _FamilyAccountsPageState extends State<FamilyAccountsPage> {
   }
 
   bool creating = false;
-  bool applications = false;
+  int section = 0;
   Future<void> resetPassword(Map<String, dynamic> account) async {
     final verified = await showDialog<bool>(
       context: context,
@@ -300,22 +301,29 @@ class _FamilyAccountsPageState extends State<FamilyAccountsPage> {
         children: [
           ChoiceChip(
             label: const Text('Family accounts'),
-            selected: !applications,
-            onSelected: creating
-                ? null
-                : (_) => setState(() => applications = false),
+            selected: section == 0,
+            onSelected: creating ? null : (_) => setState(() => section = 0),
           ),
           ChoiceChip(
             label: const Text('Registration requests'),
-            selected: applications,
-            onSelected: creating
-                ? null
-                : (_) => setState(() => applications = true),
+            selected: section == 1,
+            onSelected: creating ? null : (_) => setState(() => section = 1),
+          ),
+          ChoiceChip(
+            label: const Text('Office requests'),
+            selected: section == 2,
+            onSelected: creating ? null : (_) => setState(() => section = 2),
           ),
         ],
       ),
       const SizedBox(height: 16),
-      if (applications)
+      if (section == 2)
+        OfficeRequestsPanel(
+          load: widget.load,
+          review: widget.submit,
+          refreshToken: widget.refreshToken,
+        )
+      else if (section == 1)
         FamilyApplicationsPanel(
           load: widget.load,
           submit: widget.submit,

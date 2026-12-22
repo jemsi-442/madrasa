@@ -17,6 +17,7 @@ import 'platform_console.dart';
 import 'school_invitation_page.dart';
 import 'page_selection.dart';
 import 'family_registration_page.dart';
+import 'learner_activation_page.dart';
 import 'account_connection_page.dart';
 
 class MifApp extends StatefulWidget {
@@ -116,6 +117,7 @@ class _MifAppState extends State<MifApp> {
             api: appState.api,
             onNavigate: navigate,
           ),
+          '/activate-learner' => LearnerActivationPage(api: appState.api, onNavigate: navigate),
           '/contact' || '/forgot-password' => OfficeHelpScreen(
             api: appState.api,
             onNavigate: navigate,
@@ -151,6 +153,7 @@ class _MifAppState extends State<MifApp> {
             '/': (context) => routePage(context, '/'),
             '/login': (context) => routePage(context, '/login'),
             '/register': (context) => routePage(context, '/register'),
+            '/activate-learner': (context) => routePage(context, '/activate-learner'),
             '/terms': (context) => routePage(context, '/terms'),
             '/privacy': (context) => routePage(context, '/privacy'),
             '/contact': (context) => routePage(context, '/contact'),

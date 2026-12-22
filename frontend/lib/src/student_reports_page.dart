@@ -7,6 +7,7 @@ import 'dashboard_components.dart';
 import 'foundation_ui.dart';
 import 'learning_record_links.dart';
 import 'report_preview.dart';
+import 'section_heading_band.dart';
 import 'teacher_ui.dart';
 
 class StudentReportsPage extends StatefulWidget {
@@ -35,6 +36,20 @@ class _StudentReportsPageState extends State<StudentReportsPage> {
   String periodId = '', status = '';
   late String classId = widget.initialClassId ?? '';
 
+  bool get hasFilters =>
+      periodId.isNotEmpty || classId.isNotEmpty || status.isNotEmpty;
+
+  void clearFilters() {
+    final hadClass = classId.isNotEmpty;
+    setState(() {
+      periodId = '';
+      classId = '';
+      status = '';
+      page = 1;
+    });
+    if (hadClass) widget.onClassChanged?.call('');
+  }
+
   void changeClass(String id) {
     setState(() {
       classId = id;
@@ -55,23 +70,29 @@ class _StudentReportsPageState extends State<StudentReportsPage> {
 
   int page = 1, refresh = 0;
   bool opening = false;
+  bool filtersExpanded = false;
   Future<void> open(String id) async {
     if (opening) return;
     setState(() => opening = true);
     try {
       final row = recordMap(await widget.load('/api/student-reports/$id'));
       if (!mounted) return;
+      var attemptedWrite = false;
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (_) => StudentReportEditor(
           initial: row,
           load: widget.load,
-          submit: widget.submit,
+          submit: (path, body) {
+            attemptedWrite = true;
+            return widget.submit(path, body);
+          },
           admin: widget.admin,
         ),
       );
-      if (mounted) setState(() => refresh++);
+      if (mounted && (attemptedWrite || widget.admin))
+        setState(() => refresh++);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -115,61 +136,71 @@ class _StudentReportsPageState extends State<StudentReportsPage> {
     if (saved && mounted) setState(() => refresh++);
   }
 
-  Future<void> prepare(Map<String, dynamic> options) async {
-    Map<String, dynamic>? choice;
-    final selected = await showAdminForm(
-      context,
-      title: 'Prepare student report',
-      saveLabel: 'Choose learner',
-      note:
-          'Reports use published assessments, recorded attendance and Quran sessions for the selected period and class.',
-      fields: [
-        AdminField(
-          'classId',
-          'Class',
-          initial: classId.isEmpty ? null : classId,
-          options: {
-            for (final c in recordList(options['classes']))
-              '${c['id']}': '${c['name']}',
-          },
-        ),
-        AdminField(
-          'periodId',
-          'Reporting period',
-          initial: periodId.isEmpty ? null : periodId,
-          options: {
-            for (final p in recordList(options['periods']))
-              '${p['id']}': '${p['name']}',
-          },
-        ),
-      ],
-      onSave: (body) async {
-        choice = body;
-      },
-    );
-    if (!selected || !mounted || choice == null) return;
+  Future<void> prepare(
+    Map<String, String> classes,
+    Map<String, String> periods,
+  ) async {
+    if (opening) return;
     setState(() => opening = true);
+    var selectedClass = classId, selectedPeriod = periodId;
     String? created, preparedClass;
     try {
+      if (!classes.containsKey(selectedClass) ||
+          !periods.containsKey(selectedPeriod)) {
+        final confirmed = await showAdminForm(
+          context,
+          title: 'Prepare student report',
+          saveLabel: 'Choose learner',
+          note:
+              'Choose the class and reporting period for this learner report.',
+          fields: [
+            AdminField(
+              'classId',
+              'Class',
+              options: classes,
+              initial: classes.containsKey(selectedClass)
+                  ? selectedClass
+                  : null,
+            ),
+            AdminField(
+              'periodId',
+              'Reporting period',
+              options: periods,
+              initial: periods.containsKey(selectedPeriod)
+                  ? selectedPeriod
+                  : null,
+            ),
+          ],
+          onSave: (body) async {
+            selectedClass = body['classId'] as String;
+            selectedPeriod = body['periodId'] as String;
+          },
+        );
+        if (!confirmed || !mounted) return;
+      }
       final roster = recordList(
-        await widget.load(
-          '/api/student-reports/roster?classId=${choice!['classId']}',
-        ),
+        await widget.load('/api/student-reports/roster?classId=$selectedClass'),
       );
       if (!mounted) return;
       if (roster.isEmpty) {
-        throw const ApiException('No active learners in this class.', 422);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('No active learners in ${classes[selectedClass]}.'),
+          ),
+        );
+        return;
       }
       final saved = await showAdminForm(
         context,
         title: 'Select learner',
         saveLabel: 'Prepare report',
         note:
-            'One report per learner and period. An existing report will be opened instead of duplicated.',
+            '${classes[selectedClass]} | ${periods[selectedPeriod]}\nAn existing report for this learner and period will open instead of creating a duplicate.',
         fields: [
           AdminField(
             'studentId',
             'Learner',
+            optionsSearchLabel: 'Search name or student number',
             options: {
               for (final s in roster)
                 '${s['id']}': '${s['fullName']} (${s['admissionNo']})',
@@ -180,17 +211,17 @@ class _StudentReportsPageState extends State<StudentReportsPage> {
           final row = recordMap(
             await widget.submit('/api/student-reports', {
               ...body,
-              'periodId': choice!['periodId'],
+              'periodId': selectedPeriod,
             }),
           );
           created = '${row['id']}';
-          preparedClass = '${row['classId'] ?? choice!['classId']}';
+          preparedClass = '${row['classId'] ?? selectedClass}';
         },
       );
       if (saved && mounted) {
         setState(() {
           classId = preparedClass ?? classId;
-          periodId = '${choice!['periodId']}';
+          periodId = selectedPeriod;
           status = '';
           refresh++;
           page = 1;
@@ -242,7 +273,19 @@ class _StudentReportsPageState extends State<StudentReportsPage> {
     ),
   );
   @override
-  Widget build(BuildContext context) => TeacherData(
+  Widget build(BuildContext context) {
+    final content = _reportContent();
+    if (widget.admin) return content;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const WorkspacePageTitle('Reports'),
+        content,
+      ],
+    );
+  }
+
+  Widget _reportContent() => TeacherData(
     load: widget.load,
     path: '/api/student-reports/options',
     refreshToken: refresh + widget.refreshToken,
@@ -254,7 +297,33 @@ class _StudentReportsPageState extends State<StudentReportsPage> {
       }
       final canPrepare =
           classes.isNotEmpty && recordList(options['periods']).isNotEmpty;
-      return Column(
+      final periodsById = {
+        for (final p in recordList(options['periods']))
+          '${p['id']}': '${p['name']}',
+      };
+      final classesById = {
+        for (final c in classes) '${c['id']}': '${c['name']}',
+      };
+      final fields = Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (widget.admin)
+            FilledButton.icon(
+              onPressed: opening ? null : period,
+              icon: const Icon(Icons.add),
+              label: const Text('New reporting period'),
+            ),
+          filter('Periods', periodId, periodsById, (v) => periodId = v),
+          filter('Classes', classId, classesById, (v) {
+            classId = v;
+            widget.onClassChanged?.call(v);
+          }),
+          filter('Statuses', status, assessmentStates, (v) => status = v),
+        ],
+      );
+      final controls = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (classId.isNotEmpty && widget.onOpenRecord != null)
@@ -267,45 +336,59 @@ class _StudentReportsPageState extends State<StudentReportsPage> {
               admin: widget.admin,
               onOpen: opening ? null : widget.onOpenRecord,
             ),
-          TeacherNotice(
-            widget.admin
-                ? 'Set reporting periods, review each report, then publish. Retraction preserves the old snapshot but removes parent access.'
-                : 'Prepare a learning report for each learner. Save parent-facing feedback and refresh source records before submitting. Parents see only published reports.',
-          ),
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FilledButton.icon(
-                onPressed: opening || (!widget.admin && !canPrepare)
+          if (widget.admin) ...[
+            const TeacherNotice(
+              'Set reporting periods, review each report, then publish. Retraction preserves the old snapshot but removes parent access.',
+            ),
+            const SizedBox(height: 18),
+          ],
+          if (!widget.admin)
+            SectionHeadingBand(
+              'Report filters',
+              action: FilledButton.icon(
+                onPressed: opening || !canPrepare
                     ? null
-                    : () => widget.admin ? period() : prepare(options),
+                    : () => prepare(classesById, periodsById),
                 icon: const Icon(Icons.add),
-                label: Text(
-                  widget.admin ? 'New reporting period' : 'Prepare report',
-                ),
+                label: const Text('Prepare report'),
               ),
-              filter('Periods', periodId, {
-                for (final p in recordList(options['periods']))
-                  '${p['id']}': '${p['name']}',
-              }, (v) => periodId = v),
-              filter(
-                'Classes',
-                classId,
-                {
-                  for (final c in recordList(options['classes']))
-                    '${c['id']}': '${c['name']}',
-                },
-                (v) {
-                  classId = v;
-                  widget.onClassChanged?.call(v);
-                },
-              ),
-              filter('Statuses', status, assessmentStates, (v) => status = v),
-            ],
-          ),
+            ),
+          if (widget.admin)
+            fields
+          else
+            LayoutBuilder(
+              builder: (context, bounds) {
+                if (bounds.maxWidth >= 600) return fields;
+                final applied = [
+                  if (periodId.isNotEmpty) periodsById[periodId] ?? periodId,
+                  if (classId.isNotEmpty) classesById[classId] ?? classId,
+                  if (status.isNotEmpty) assessmentStates[status] ?? status,
+                ];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      expanded: filtersExpanded,
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            setState(() => filtersExpanded = !filtersExpanded),
+                        icon: const Icon(Icons.tune),
+                        label: Text(
+                          filtersExpanded ? 'Hide filters' : 'Show filters',
+                        ),
+                      ),
+                    ),
+                    if (filtersExpanded) ...[
+                      const SizedBox(height: 12),
+                      fields,
+                    ] else if (applied.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text('Filtered by: ${applied.join(' / ')}'),
+                    ],
+                  ],
+                );
+              },
+            ),
           if (!widget.admin && classes.isEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 16),
@@ -321,12 +404,19 @@ class _StudentReportsPageState extends State<StudentReportsPage> {
               ),
             ),
           const SizedBox(height: 20),
+        ],
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.admin) controls,
           TeacherData(
             key: ValueKey('$periodId-$classId-$status-$page'),
             load: widget.load,
             path:
                 '/api/student-reports?page=$page${periodId.isEmpty ? '' : '&periodId=$periodId'}${classId.isEmpty ? '' : '&classId=$classId'}${status.isEmpty ? '' : '&status=$status'}',
             refreshToken: refresh + widget.refreshToken,
+            pendingControls: widget.admin ? null : controls,
             builder: (raw) {
               final data = recordMap(raw), rows = recordList(data['items']);
               final total = recordNumber(
@@ -339,8 +429,10 @@ class _StudentReportsPageState extends State<StudentReportsPage> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  MetricRow(
-                    children: [
+                  _ReportSummary(
+                    key: const ValueKey('report-summary'),
+                    teacher: !widget.admin,
+                    metrics: [
                       DashboardMetric(
                         label: 'Student reports',
                         value: '$total',
@@ -376,116 +468,274 @@ class _StudentReportsPageState extends State<StudentReportsPage> {
                     ],
                   ),
                   const SizedBox(height: 20),
+                  if (!widget.admin) controls,
                   SurfacePanel(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        PanelHeading(
-                          widget.admin
-                              ? 'Report review queue'
-                              : 'My class reports',
-                          subtitle:
-                              'Review the full parent report before submission or publication.',
-                        ),
-                        if (rows.isEmpty)
-                          const EmptyRecords('No reports match these filters.')
+                        if (widget.admin)
+                          const PanelHeading(
+                            'Report review queue',
+                            subtitle:
+                                'Review the full parent report before submission or publication.',
+                          )
                         else
-                          RecordTable(
-                            minWidth: 780,
-                            columns: const [
-                              'Student',
-                              'Class',
-                              'Period',
-                              'Report status',
-                              'Actions',
-                            ],
-                            rows: [
-                              for (final r in rows)
-                                DataRow(
-                                  cells: [
-                                    DataCell(
-                                      StudentIdentity(
-                                        recordMap(r['student']),
-                                        subtitle: recordText(
-                                          recordMap(
-                                            r['student'],
-                                          )['admissionNo'],
-                                        ),
-                                      ),
-                                    ),
-                                    DataCell(
-                                      Text(
-                                        recordText(
-                                          recordMap(r['class'])['name'],
-                                        ),
-                                      ),
-                                    ),
-                                    DataCell(
-                                      Text(
-                                        recordText(
-                                          recordMap(r['period'])['name'],
-                                        ),
-                                      ),
-                                    ),
-                                    DataCell(
-                                      TeacherTag(
-                                        assessmentStates[r['status']] ??
-                                            'Draft',
-                                        color: r['status'] == 'PUBLISHED'
-                                            ? forest
-                                            : gold,
-                                      ),
-                                    ),
-                                    DataCell(
-                                      OutlinedButton.icon(
-                                        onPressed: opening
-                                            ? null
-                                            : () => open('${r['id']}'),
-                                        icon: const Icon(
-                                          Icons.visibility_outlined,
-                                          size: AfaqDesign.iconSmall,
-                                        ),
-                                        label: const Text('Preview'),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                            ],
+                          const SectionHeadingBand(
+                            'My class reports',
+                            subtitle:
+                                'Choose Preview to read a report or continue a draft.',
                           ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '$total reports | Page $page',
-                                style: const TextStyle(color: muted),
+                        if (rows.isEmpty) ...[
+                          EmptyRecords(
+                            widget.admin
+                                ? 'No reports match these filters.'
+                                : page > 1
+                                ? 'No reports on this page. Go back to the previous page.'
+                                : hasFilters
+                                ? 'No reports match these filters.'
+                                : canPrepare
+                                ? 'No reports yet. Choose Prepare report to start a draft.'
+                                : 'No reports yet for your assigned classes.',
+                          ),
+                          if (!widget.admin && hasFilters)
+                            Center(
+                              child: OutlinedButton.icon(
+                                onPressed: opening ? null : clearFilters,
+                                icon: const Icon(Icons.filter_alt_off_outlined),
+                                label: const Text('Clear filters'),
                               ),
                             ),
-                            IconButton(
-                              tooltip: 'Previous reports',
-                              onPressed: page > 1 && !opening
-                                  ? () => setState(() => page--)
-                                  : null,
-                              icon: const Icon(Icons.chevron_left),
-                            ),
-                            IconButton(
-                              tooltip: 'Next reports',
-                              onPressed: page * 20 < total && !opening
-                                  ? () => setState(() => page++)
-                                  : null,
-                              icon: const Icon(Icons.chevron_right),
-                            ),
-                          ],
-                        ),
+                        ] else
+                          _ReportDirectory(
+                            rows: rows,
+                            teacher: !widget.admin,
+                            onOpen: opening ? null : open,
+                          ),
+                        if (widget.admin || rows.isNotEmpty || page > 1) ...[
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '$total reports | Page $page',
+                                  style: const TextStyle(color: muted),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Previous reports',
+                                onPressed: page > 1 && !opening
+                                    ? () => setState(() => page--)
+                                    : null,
+                                icon: const Icon(Icons.chevron_left),
+                              ),
+                              IconButton(
+                                tooltip: 'Next reports',
+                                onPressed: page * 20 < total && !opening
+                                    ? () => setState(() => page++)
+                                    : null,
+                                icon: const Icon(Icons.chevron_right),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
+                  if (!widget.admin) ...[
+                    const SizedBox(height: 16),
+                    const TeacherNotice(
+                      'Prepare a learning report for each learner. Save parent-facing feedback and refresh source records before submitting. Parents see only published reports.',
+                    ),
+                  ],
                 ],
               );
             },
           ),
         ],
       );
+    },
+  );
+}
+
+class _ReportSummary extends StatelessWidget {
+  const _ReportSummary({
+    super.key,
+    required this.teacher,
+    required this.metrics,
+  });
+
+  final bool teacher;
+  final List<DashboardMetric> metrics;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      if (!teacher || bounds.maxWidth >= 600) {
+        return MetricRow(children: metrics);
+      }
+      const gap = 10.0;
+      final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      final half = (bounds.maxWidth - gap) / 2;
+      final width = half >= 128 * scale ? half : bounds.maxWidth;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final metric in metrics)
+            SizedBox(
+              width: width,
+              child: Semantics(
+                label: '${metric.label}: ${metric.value}. ${metric.note ?? ''}',
+                excludeSemantics: true,
+                child: Tooltip(
+                  message: metric.note ?? metric.label,
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration:
+                        AfaqDesign.panelDecoration(
+                          accent: metric.accent,
+                        ).copyWith(
+                          gradient: AfaqDesign.cardGradient(metric.accent),
+                        ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(metric.icon, color: metric.accent, size: 22),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                metric.value,
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(
+                                      color: ink,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          metric.label,
+                          style: const TextStyle(
+                            color: ink,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+class _ReportDirectory extends StatelessWidget {
+  const _ReportDirectory({
+    required this.rows,
+    required this.teacher,
+    required this.onOpen,
+  });
+  final List<Map<String, dynamic>> rows;
+  final bool teacher;
+  final ValueChanged<String>? onOpen;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final compact =
+          teacher &&
+          bounds.maxWidth <
+              780 * MediaQuery.textScalerOf(context).scale(16) / 16;
+      final cards = <Widget>[];
+      final tableRows = <DataRow>[];
+      for (final r in rows) {
+        final student = recordMap(r['student']);
+        final identity = StudentIdentity(
+          student,
+          subtitle: recordText(student['admissionNo']),
+        );
+        final className = recordText(recordMap(r['class'])['name']);
+        final period = recordText(recordMap(r['period'])['name']);
+        final status = TeacherTag(
+          assessmentStates[r['status']] ?? 'Draft',
+          color: r['status'] == 'PUBLISHED' ? forest : gold,
+        );
+        final preview = OutlinedButton.icon(
+          onPressed: onOpen == null ? null : () => onOpen!('${r['id']}'),
+          icon: const Icon(
+            Icons.visibility_outlined,
+            size: AfaqDesign.iconSmall,
+          ),
+          label: const Text('Preview'),
+        );
+        if (compact) {
+          cards.add(
+            Container(
+              key: ValueKey('report-card-${r['id']}'),
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xfff8fafd),
+                border: Border.all(color: line),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  identity,
+                  const SizedBox(height: 10),
+                  Text('Class: $className'),
+                  const SizedBox(height: 4),
+                  Text('Period: $period'),
+                  const Divider(height: 24),
+                  OverflowBar(
+                    alignment: MainAxisAlignment.spaceBetween,
+                    overflowAlignment: OverflowBarAlignment.start,
+                    spacing: 8,
+                    overflowSpacing: 8,
+                    children: [status, preview],
+                  ),
+                ],
+              ),
+            ),
+          );
+        } else {
+          tableRows.add(
+            DataRow(
+              cells: [
+                DataCell(identity),
+                DataCell(Text(className)),
+                DataCell(Text(period)),
+                DataCell(status),
+                DataCell(preview),
+              ],
+            ),
+          );
+        }
+      }
+      return compact
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: cards,
+            )
+          : RecordTable(
+              minWidth: 780,
+              columns: const [
+                'Student',
+                'Class',
+                'Period',
+                'Report status',
+                'Actions',
+              ],
+              rows: tableRows,
+            );
     },
   );
 }
@@ -654,157 +904,167 @@ class _StudentReportEditorState extends State<StudentReportEditor> {
           ? releases.first['snapshot']
           : row['draft'],
     );
+    final compact = !widget.admin && MediaQuery.sizeOf(context).width < 600;
+    final body = Padding(
+      padding: EdgeInsets.all(compact ? 14 : 20),
+      child: Column(
+        mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Parent report preview',
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close report',
+                onPressed: busy ? null : close,
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          Text(
+            assessmentStates[row['status']] ?? 'Draft',
+            style: const TextStyle(color: muted),
+          ),
+          const SizedBox(height: 12),
+          Flexible(
+            child: SingleChildScrollView(
+              primary: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (row['sourcesCurrent'] == false)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: TeacherNotice(
+                        published
+                            ? 'A source assessment was retracted. This report is hidden from parents. Retract this report, then refresh and review a corrected draft.'
+                            : 'Source records have changed. Save and refresh the draft before submitting. Admins should return submitted reports to the teacher.',
+                        warning: true,
+                      ),
+                    ),
+                  if (row['reviewNote'] != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: TeacherNotice('Review note: ${row['reviewNote']}'),
+                    ),
+                  LearningReportPreview(
+                    snapshot: snapshot,
+                    published: published,
+                  ),
+                  if (editable) ...[
+                    const SizedBox(height: 18),
+                    const SectionHeadingBand('Finish the draft'),
+                    TextField(
+                      controller: feedback,
+                      enabled: !busy,
+                      minLines: 3,
+                      maxLines: 6,
+                      maxLength: 2000,
+                      decoration: const InputDecoration(
+                        labelText: 'Parent-facing teacher feedback',
+                        hintText: 'Describe progress and useful next steps.',
+                      ),
+                      onChanged: (_) => setState(() => dirty = true),
+                    ),
+                  ],
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: TeacherNotice(error!, warning: true),
+                    ),
+                  if (notice != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        notice!,
+                        style: const TextStyle(color: forest),
+                      ),
+                    ),
+                  if (compact) ...[
+                    const SizedBox(height: 14),
+                    reportActions(published),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (!compact) ...[
+            const SizedBox(height: 14),
+            reportActions(published),
+          ],
+        ],
+      ),
+    );
     return PopScope(
       canPop: !dirty && !busy,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) close();
       },
-      child: Dialog(
-        backgroundColor: Colors.white,
-        insetPadding: const EdgeInsets.all(16),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 900),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Parent report preview',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Close report',
-                      onPressed: busy ? null : close,
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
+      child: compact
+          ? Dialog.fullscreen(
+              backgroundColor: Colors.white,
+              child: SafeArea(child: body),
+            )
+          : Dialog(
+              backgroundColor: Colors.white,
+              insetPadding: const EdgeInsets.all(16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: 1100,
+                  maxHeight: 900,
                 ),
-                Text(
-                  assessmentStates[row['status']] ?? 'Draft',
-                  style: const TextStyle(color: muted),
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: SingleChildScrollView(
-                    primary: true,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (row['sourcesCurrent'] == false)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: TeacherNotice(
-                              published
-                                  ? 'A source assessment was retracted. This report is hidden from parents. Retract this report, then refresh and review a corrected draft.'
-                                  : 'Source records have changed. Save and refresh the draft before submitting. Admins should return submitted reports to the teacher.',
-                              warning: true,
-                            ),
-                          ),
-                        if (row['reviewNote'] != null)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: TeacherNotice(
-                              'Review note: ${row['reviewNote']}',
-                            ),
-                          ),
-                        LearningReportPreview(
-                          snapshot: snapshot,
-                          published: published,
-                        ),
-                        if (editable) ...[
-                          const SizedBox(height: 18),
-                          TextField(
-                            controller: feedback,
-                            enabled: !busy,
-                            minLines: 3,
-                            maxLines: 6,
-                            maxLength: 2000,
-                            decoration: const InputDecoration(
-                              labelText: 'Parent-facing teacher feedback',
-                              hintText:
-                                  'Describe progress and useful next steps.',
-                            ),
-                            onChanged: (_) => setState(() => dirty = true),
-                          ),
-                        ],
-                        if (error != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: TeacherNotice(error!, warning: true),
-                          ),
-                        if (notice != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Text(
-                              notice!,
-                              style: const TextStyle(color: forest),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  alignment: WrapAlignment.end,
-                  children: [
-                    ReportPdfButton(
-                      load: widget.load,
-                      path: '/api/student-reports/${row['id']}/pdf',
-                      enabled: !busy && !dirty && row['sourcesCurrent'] == true,
-                    ),
-                    if (editable) ...[
-                      OutlinedButton(
-                        onPressed: busy
-                            ? null
-                            : () => mutate('draft', {
-                                'feedback': feedback.text.trim(),
-                              }),
-                        child: const Text('Save & refresh draft'),
-                      ),
-                      FilledButton(
-                        onPressed:
-                            busy || dirty || row['sourcesCurrent'] != true
-                            ? null
-                            : () => transition('submit'),
-                        child: const Text('Submit for review'),
-                      ),
-                    ],
-                    if (widget.admin && row['status'] == 'SUBMITTED') ...[
-                      OutlinedButton(
-                        onPressed: busy ? null : () => transition('return'),
-                        child: const Text('Return for corrections'),
-                      ),
-                      FilledButton(
-                        onPressed: busy || row['sourcesCurrent'] != true
-                            ? null
-                            : () => transition('publish'),
-                        child: const Text('Publish report'),
-                      ),
-                    ],
-                    if (widget.admin && published)
-                      OutlinedButton(
-                        onPressed: busy ? null : () => transition('retract'),
-                        child: const Text('Retract publication'),
-                      ),
-                  ],
-                ),
-              ],
+                child: body,
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
+
+  Widget reportActions(bool published) => Wrap(
+    spacing: 10,
+    runSpacing: 10,
+    alignment: WrapAlignment.end,
+    children: [
+      ReportPdfButton(
+        load: widget.load,
+        path: '/api/student-reports/${row['id']}/pdf',
+        enabled: !busy && !dirty && row['sourcesCurrent'] == true,
+      ),
+      if (editable) ...[
+        OutlinedButton(
+          onPressed: busy
+              ? null
+              : () => mutate('draft', {'feedback': feedback.text.trim()}),
+          child: const Text('Save & refresh draft'),
+        ),
+        FilledButton(
+          onPressed: busy || dirty || row['sourcesCurrent'] != true
+              ? null
+              : () => transition('submit'),
+          child: const Text('Submit for review'),
+        ),
+      ],
+      if (widget.admin && row['status'] == 'SUBMITTED') ...[
+        OutlinedButton(
+          onPressed: busy ? null : () => transition('return'),
+          child: const Text('Return for corrections'),
+        ),
+        FilledButton(
+          onPressed: busy || row['sourcesCurrent'] != true
+              ? null
+              : () => transition('publish'),
+          child: const Text('Publish report'),
+        ),
+      ],
+      if (widget.admin && published)
+        OutlinedButton(
+          onPressed: busy ? null : () => transition('retract'),
+          child: const Text('Retract publication'),
+        ),
+    ],
+  );
 }

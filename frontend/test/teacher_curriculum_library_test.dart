@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mif_app/src/section_heading_band.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mif_app/src/school_curriculum_page.dart';
 import 'package:mif_app/src/page_selection.dart';
@@ -350,6 +351,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('My Curriculum'), findsNothing);
+      for (final heading in [
+        'Choose your teaching class',
+        'My Assigned Curriculum',
+      ]) {
+        expect(
+          find.widgetWithText(SectionHeadingBand, heading),
+          findsOneWidget,
+        );
+      }
       expect(
         find.text(
           'Your subjects, lesson plans and teaching progress in one place.',
@@ -370,6 +380,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Guided practice'), findsOneWidget);
       expect(find.text('Record teaching'), findsOneWidget);
+      for (final heading in ['Shared lesson plans (1)', 'Class adoption']) {
+        expect(
+          find.widgetWithText(SectionHeadingBand, heading),
+          findsOneWidget,
+        );
+      }
       expect(writes, 0);
       await tester.ensureVisible(find.text('My assigned curriculum'));
       await tester.tap(find.text('My assigned curriculum'));

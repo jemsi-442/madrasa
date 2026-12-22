@@ -47,6 +47,10 @@ void main() {
     );
     await tester.pumpWidget(page('1'));
     await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(find.text('Curriculum')).dy,
+      lessThan(tester.getTopLeft(find.text('Choose your teaching class')).dy),
+    );
     expect(find.text('Subject 1'), findsWidgets);
     expect(find.text('Subject 2'), findsNothing);
     await tester.pumpWidget(page('2'));

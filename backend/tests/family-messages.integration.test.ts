@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import jwt from "jsonwebtoken";
+import { schoolFixtureSessions } from "./helpers/school-sessions";
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/shared/db/prisma";
-import { env } from "../src/config/env";
 import { api } from "./helpers/api-client";
+
+const sessions = schoolFixtureSessions();
 
 describe("private family messaging", () => {
   let orgId: bigint, foreignOrg: bigint, branchId: bigint, otherBranch: bigint;
@@ -11,7 +12,7 @@ describe("private family messaging", () => {
   let guardian: bigint, student: bigint, otherStudent: bigint, classId: bigint;
   let thread: string, secondThread: string;
   const token = (id: bigint, role = id === teacher || id === teacher2 ? "TEACHER" : "PARENT", org = orgId) =>
-    jwt.sign({ sub: String(id), orgId: String(org), role, type: "access" }, env.JWT_SECRET, { expiresIn: "10m" });
+    sessions.token({ sub: String(id), orgId: String(org), role, type: "access" });
   const get = (path: string, id = parent, role?: string, org = orgId) => api.get(`/api/family-messages/${path}`).set("Authorization", `Bearer ${token(id, role, org)}`);
   const post = (path: string, body: object, id = parent, role?: string) => api.post(`/api/family-messages/${path}`).set("Authorization", `Bearer ${token(id, role)}`).send(body);
   const open = (id = parent, child = student, contact = teacher) => post("conversations", { studentId: String(child), contactId: String(contact) }, id);
@@ -40,11 +41,14 @@ describe("private family messaging", () => {
       await prisma.studentGuardian.create({ data: { orgId, guardianId: row.id, studentId: student } });
       if (id === parent) guardian = row.id;
     }
+    await sessions.start(teacher, teacher2, parent, parent2, foreignParent);
   });
   afterAll(async () => {
+    await sessions.close();
     const where = { orgId: { in: [orgId, foreignOrg].filter(Boolean) } };
     await prisma.familyMessage.deleteMany({ where });
     await prisma.familyConversation.deleteMany({ where });
+    await prisma.attendanceRecord.deleteMany({ where });
     await prisma.auditLog.deleteMany({ where });
     await prisma.studentGuardian.deleteMany({ where });
     await prisma.student.deleteMany({ where });
@@ -104,8 +108,17 @@ describe("private family messaging", () => {
     for (const r of repeated) expect(r.body.data.message.id).toBe(response.body.data.message.id);
     expect((await send("Different body", parent, thread, clientId)).status).toBe(409);
     expect(await prisma.familyMessage.count({ where: { orgId, senderId: parent, clientId } })).toBe(1);
-    expect((await send("Test reply", teacher)).status).toBe(200);
+    const replyClientId = randomUUID();
+    expect((await send("Test reply", teacher, thread, replyClientId)).status).toBe(200);
+    const receipt = await get(`conversations/${thread}?before=${response.body.data.message.id}&confirmSend=${clientId}`);
+    expect(receipt.body.data.messages).toEqual([]);
+    expect(receipt.body.data.sendReceipt).toEqual({ clientId, body: "Test message" });
+    expect((await get(`conversations/${thread}?confirmSend=${clientId}`, teacher)).body.data.sendReceipt).toBeNull();
+    expect((await get(`conversations/${secondThread}?confirmSend=${replyClientId}`, teacher)).body.data.sendReceipt).toBeNull();
+    expect((await get(`conversations/${thread}?confirmSend=invalid`)).status).toBe(422);
     const history = await get(`conversations/${thread}`);
+    expect(history.body.data.totalMessages).toBe(2);
+    expect(history.body.data).not.toHaveProperty("sendReceipt");
     expect(history.body.data.messages.map((m: { body: string }) => m.body)).toEqual(["Test message", "Test reply"]);
     const audit = await prisma.auditLog.findMany({ where: { orgId, entityType: "FamilyConversation", entityId: thread } });
     expect(audit).toHaveLength(2);
@@ -132,11 +145,66 @@ describe("private family messaging", () => {
     expect(latest.messages).toHaveLength(30);
     expect(latest.hasOlder).toBe(true);
     const older = (await get(`conversations/${thread}?before=${latest.nextBefore}`)).body.data;
+    expect(older.totalMessages).toBe(latest.totalMessages);
+    expect(latest.totalMessages).toBeGreaterThan(latest.messages.length);
     expect(older.messages.length).toBeGreaterThan(0);
     expect(older.messages.every((m: { id: string }) => BigInt(m.id) < BigInt(latest.nextBefore))).toBe(true);
     expect(new Set([...latest.messages, ...older.messages].map(m => m.id)).size).toBe(38);
     expect((await get(`conversations/${thread}?before=0`)).status).toBe(422);
     expect((await get("conversations/9999999999999999999999999")).status).toBe(422);
+  });
+
+  it("carries a late note and a two-way conversation for the second child without mixing siblings", async () => {
+    const link = await prisma.studentGuardian.create({ data: { orgId, guardianId: guardian, studentId: otherStudent } });
+    try {
+      const date = "2026-01-12", reason = "Test bus arrived late";
+      const saved = await api.post("/api/attendance/register").set("Authorization", `Bearer ${token(teacher)}`).send({
+        classId: String(classId), date, records: [{ studentId: String(otherStudent), version: 0, status: "LATE", checkInTime: "08:15", reason }],
+      });
+      expect(saved.status).toBe(200);
+      const family = (child: bigint, who = parent) => api.get(`/api/parent-portal/workspace/children/${child}/attendance?month=2026-01`)
+        .set("Authorization", `Bearer ${token(who)}`);
+      const overview = await api.get("/api/parent-portal/workspace/overview?month=2026-01").set("Authorization", `Bearer ${token(parent)}`);
+      expect(overview.body.data.children).toHaveLength(2);
+      expect(overview.body.data.children.find((c: {id: string}) => c.id === String(otherStudent)).attendance.LATE).toBe(1);
+      expect((await family(student)).body.data.records).toEqual([]);
+      const attendance = (await family(otherStudent)).body.data;
+      expect(attendance.records).toMatchObject([{ status: "LATE", checkInTime: "08:15", reason }]);
+      expect((await family(otherStudent, parent2)).status).toBe(404);
+      const opened = await post("conversations", { studentId: attendance.student.id, contactId: attendance.student.currentClass.teacher.id });
+      expect(opened.status).toBe(200);
+      const id = opened.body.data.id;
+      const dashboard = async () => (await api.get("/api/parent-portal/workspace/dashboard/overview")
+        .set("Authorization", `Bearer ${token(parent)}`).expect(200)).body.data.children as {id: string; unreadTeacherThreadId: string | null}[];
+      const unread = async () => (await dashboard()).find(c => c.id === String(otherStudent))?.unreadTeacherThreadId;
+      expect(id).not.toBe(thread);
+      expect((await send("When did the class start?", parent, id)).status).toBe(200);
+      expect(await unread()).toBeNull();
+      const question = (await get(`conversations/${id}`, teacher)).body.data.messages[0];
+      expect(question.body).toBe("When did the class start?");
+      const waiting = "conversations?lastSender=family";
+      expect((await get(waiting, parent)).status).toBe(403);
+      expect((await get(waiting, teacher2)).body.data.items).toEqual([]);
+      const forTeacher = async () => (await get(waiting, teacher)).body.data.items as {id: string; unread: number}[];
+      expect(await forTeacher()).toContainEqual(expect.objectContaining({ id, unread: 1 }));
+      expect((await post(`conversations/${id}/read`, { throughId: question.id }, teacher)).status).toBe(200);
+      expect(await forTeacher()).toContainEqual(expect.objectContaining({ id, unread: 0 }));
+      expect((await get(waiting + "&page=2", teacher)).body.data.items).toEqual([]);
+      expect((await get(waiting + "&search=not-matching", teacher)).body.data.meta.totalItems).toBe(0);
+      expect((await send("The class started at eight.", teacher, id)).status).toBe(200);
+      expect((await forTeacher()).some(item => item.id === id)).toBe(false);
+      expect(await unread()).toBe(id);
+      expect((await dashboard()).find(c => c.id === String(student))?.unreadTeacherThreadId).not.toBe(id);
+      const reply = (await get(`conversations/${id}`)).body.data;
+      expect(reply.student.id).toBe(String(otherStudent));
+      expect(reply.messages.map((m: {body: string}) => m.body)).toEqual(["When did the class start?", "The class started at eight."]);
+      expect((await post(`conversations/${id}/read`, { throughId: reply.messages[1].id })).status).toBe(200);
+      expect(await unread()).toBeNull();
+      expect((await get(`conversations/${id}`, parent2)).status).toBe(404);
+      expect((await get(`conversations/${thread}`)).body.data.messages).not.toContainEqual(expect.objectContaining({ body: "The class started at eight." }));
+    } finally {
+      await prisma.studentGuardian.delete({ where: { id: link.id } });
+    }
   });
 
   it("immediately revokes access when assignments, branch scope, status or guardian links change", async () => {

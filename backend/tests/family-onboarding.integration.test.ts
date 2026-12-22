@@ -1,9 +1,16 @@
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
+import { encryptMfaSecret, totpCode } from "../src/modules/platform/platform.mfa";
 import request from "supertest";
 import { beforeAll, afterAll, describe, it, expect, vi } from "vitest";
 import { prisma } from "../src/shared/db/prisma";
 import { env } from "../src/config/env";
 import { createApp } from "../src/app/create-app";
+
+vi.mock("../src/config/env", async importOriginal => {
+  const config = await importOriginal<typeof import("../src/config/env")>();
+  return { ...config, env: { ...config.env, PUBLIC_SITE_ORG_CODE: "family-onboarding-fixture" } };
+});
 
 const enabled = process.env.PLATFORM_STAGING_RUN === "isolated";
 if (enabled) vi.setConfig({ testTimeout: 30000 });
@@ -125,15 +132,19 @@ describe.skipIf(!enabled)("family self-registration and recovery", () => {
   });
 
   it('company password changes revoke company sessions without touching school credentials', async () => {
-    const account = await prisma.platformAccount.create({ data: { email: 'password-officer@company.test', fullName: 'Password Officer',
+    const id = randomBytes(12).toString('hex'), secret = randomBytes(20);
+    const code = (offset = 0n) => totpCode(secret, BigInt(Math.floor(Date.now() / 30_000)) + offset);
+    const account = await prisma.platformAccount.create({ data: { id, mfaSecretEncrypted: encryptMfaSecret(secret, id, env.PLATFORM_MFA_ENCRYPTION_KEY),
+      email: 'password-officer@company.test', fullName: 'Password Officer',
       role: 'IT_SECURITY', status: 'ACTIVE', passwordHash: await bcrypt.hash(password, 4) } });
-    const login = await api.post('/api/auth/login').send({ login: account.email, password }).expect(200);
+    await api.post('/api/auth/login').send({ login: account.email, password }).expect(401);
+    const login = await api.post('/api/auth/login').send({ login: account.email, password, code: code() }).expect(200);
     const token = login.body.data.accessToken;
     await api.post('/api/platform/change-password').set('Authorization', `Bearer ${token}`)
       .send({ currentPassword: password, password: newer, confirmPassword: newer }).expect(200);
     await api.get('/api/platform/me').set('Authorization', `Bearer ${token}`).expect(401);
-    await api.post('/api/auth/login').send({ login: account.email, password }).expect(401);
-    await api.post('/api/auth/login').send({ login: account.email, password: newer }).expect(200);
+    await api.post('/api/auth/login').send({ login: account.email, password, code: code(1n) }).expect(401);
+    await api.post('/api/auth/login').send({ login: account.email, password: newer, code: code(1n) }).expect(200);
     await api.post('/api/auth/login').send({ login: number, password }).expect(200);
   });
 

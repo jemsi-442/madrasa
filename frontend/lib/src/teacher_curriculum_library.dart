@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'design_tokens.dart';
+import 'section_heading_band.dart';
 
 /// A read-only library of the published versions returned for this teacher.
 class TeacherCurriculumLibrary extends StatefulWidget {
@@ -168,27 +169,7 @@ class _TeacherCurriculumLibraryState extends State<TeacherCurriculumLibrary> {
           },
         ),
         const SizedBox(height: 30),
-        const Row(
-          children: [
-            Icon(
-              Icons.menu_book_outlined,
-              color: AfaqDesign.actionGold,
-              size: 32,
-            ),
-            SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'My Assigned Curriculum',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                  color: AfaqDesign.ink,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
+        const SectionHeadingBand('My Assigned Curriculum'),
         LayoutBuilder(
           builder: (context, constraints) {
             final input = TextField(
